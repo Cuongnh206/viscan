@@ -51,7 +51,17 @@ python run.py --no-browser       # không tự mở trình duyệt
 
 > Khi dùng `--lan`: mở firewall cho cổng đang dùng (lần đầu Windows sẽ hỏi). Ứng dụng chưa có đăng nhập — chỉ dùng trong mạng tin cậy, không mở ra Internet.
 
-**Chạy trên GitHub Codespaces (không cần cài gì trên máy):** sau khi repo có trên GitHub, bấm **Code → Codespaces → Create codespace on main**. Cấu hình `.devcontainer/devcontainer.json` sẽ tự cài thư viện, chạy server cổng 8000 và mở preview. Dữ liệu trong Codespaces chỉ là tạm thời.
+**Chạy trên GitHub Codespaces (không cần cài gì trên máy):** mở `https://codespaces.new/<tài-khoản>/viscan` → bấm **Create codespace on main**. Cấu hình `.devcontainer/devcontainer.json` sẽ tự cài thư viện, chạy server cổng 8000 (script `scripts/codespaces-start.sh`) và mở tab preview **ViScan**. Lần đầu mất khoảng 1–3 phút để cài thư viện. Dữ liệu trong Codespaces chỉ là tạm thời.
+
+> Nếu tab preview bị trắng hoặc báo chưa kết nối được: đợi vài giây rồi bấm **Reload** trong tab preview (hoặc mở tab **Ports** ở panel dưới, bấm biểu tượng quả địa cầu ở cổng `8000`). Vẫn lỗi thì mở **Terminal** trong Codespace và chạy:
+>
+> ```bash
+> git pull
+> bash scripts/codespaces-start.sh
+> cat /tmp/viscan.log
+> ```
+>
+> Nếu bạn đã tạo Codespace từ trước khi có bản cập nhật này, hãy xoá Codespace cũ tại https://github.com/codespaces rồi tạo lại từ link trên (hoặc chạy lệnh `git pull && bash scripts/codespaces-start.sh` ở trên).
 
 **Chạy bằng Docker:**
 
@@ -102,6 +112,7 @@ run.py               Trình khởi chạy (python run.py)
 start.bat            Chạy nhanh trên Windows (tự cài thư viện nếu thiếu)
 Dockerfile           Đóng gói chạy bằng Docker
 .devcontainer/       Cấu hình GitHub Codespaces (chạy thử ngay trên GitHub)
+scripts/             Script khởi động server cho Codespaces (codespaces-start.sh)
 .github/workflows/   CI: tự chạy pytest khi push
 ```
 

@@ -9,8 +9,9 @@
       "visibility": "private"
     }
   },
-  "postCreateCommand": "pip install -r requirements.txt",
-  "postStartCommand": "nohup python run.py --no-browser --port 8000 > /tmp/viscan.log 2>&1 &",
+  "postCreateCommand": "pip install -r requirements.txt && bash scripts/codespaces-start.sh",
+  "postStartCommand": "bash scripts/codespaces-start.sh",
+  "postAttachCommand": "bash scripts/codespaces-start.sh",
   "customizations": {
     "vscode": {
       "extensions": ["ms-python.python"]

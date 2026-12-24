@@ -8,7 +8,20 @@ import time
 import webbrowser
 
 
+def _force_utf8_output() -> None:
+    """Tránh UnicodeEncodeError khi stdout/stderr bị chuyển hướng (file, pipe, log).
+
+    Ví dụ trên Windows (cp1252) hoặc container Linux đặt locale không phải UTF-8.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def main() -> None:
+    _force_utf8_output()
     parser = argparse.ArgumentParser(description="Chạy ViScan — web app scan tài liệu")
     parser.add_argument("--port", type=int, default=8000, help="Cổng (mặc định 8000)")
     parser.add_argument("--lan", action="store_true", help="Mở 0.0.0.0 để điện thoại cùng Wi-Fi truy cập được")
