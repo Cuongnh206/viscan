@@ -1,0 +1,191 @@
+"""Truy cập SQLite cho ViScan (documents, pages)."""
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from typing import Iterator
+
+from . import config
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS documents (
+    id          TEXT PRIMARY KEY,
+    title       TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pages (
+    id             TEXT PRIMARY KEY,
+    document_id    TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    position       INTEGER NOT NULL,
+    original_file  TEXT NOT NULL,
+    processed_file TEXT NOT NULL,
+    width          INTEGER NOT NULL,
+    height         INTEGER NOT NULL,
+    corners        TEXT NOT NULL,
+    filter         TEXT NOT NULL,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pages_document ON pages(document_id, position);
+"""
+
+
+@contextmanager
+def connection() -> Iterator[sqlite3.Connection]:
+    conn = sqlite3.connect(str(config.DB_PATH), timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    with connection() as conn:
+        conn.executescript(_SCHEMA)
+
+
+def _row(row: sqlite3.Row | None) -> dict | None:
+    return dict(row) if row is not None else None
+
+
+# ----------------------------- documents -----------------------------
+
+
+def create_document(doc_id: str, title: str, now: str) -> dict:
+    with connection() as conn:
+        conn.execute(
+            "INSERT INTO documents (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (doc_id, title, now, now),
+        )
+    return {"id": doc_id, "title": title, "created_at": now, "updated_at": now}
+
+
+def get_document(doc_id: str) -> dict | None:
+    with connection() as conn:
+        return _row(conn.execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone())
+
+
+def list_documents() -> list[dict]:
+    with connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT d.*, (SELECT COUNT(*) FROM pages p WHERE p.document_id = d.id) AS page_count
+            FROM documents d
+            ORDER BY d.updated_at DESC, d.created_at DESC
+            """
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def count_documents_with_title(title: str) -> int:
+    with connection() as conn:
+        row = conn.execute("SELECT COUNT(*) AS c FROM documents WHERE title = ?", (title,)).fetchone()
+    return int(row["c"])
+
+
+def update_document_title(doc_id: str, title: str, now: str) -> bool:
+    with connection() as conn:
+        cur = conn.execute("UPDATE documents SET title = ?, updated_at = ? WHERE id = ?", (title, now, doc_id))
+    return cur.rowcount > 0
+
+
+def touch_document(doc_id: str, now: str) -> None:
+    with connection() as conn:
+        conn.execute("UPDATE documents SET updated_at = ? WHERE id = ?", (now, doc_id))
+
+
+def delete_document(doc_id: str) -> bool:
+    with connection() as conn:
+        cur = conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+    return cur.rowcount > 0
+
+
+# ------------------------------- pages -------------------------------
+
+
+def create_page(record: dict) -> dict:
+    with connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO pages (id, document_id, position, original_file, processed_file,
+                               width, height, corners, filter, created_at, updated_at)
+            VALUES (:id, :document_id, :position, :original_file, :processed_file,
+                    :width, :height, :corners, :filter, :created_at, :updated_at)
+            """,
+            record,
+        )
+    return record
+
+
+def get_page(page_id: str) -> dict | None:
+    with connection() as conn:
+        return _row(conn.execute("SELECT * FROM pages WHERE id = ?", (page_id,)).fetchone())
+
+
+def list_pages(doc_id: str) -> list[dict]:
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM pages WHERE document_id = ? ORDER BY position ASC, created_at ASC", (doc_id,)
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def first_page(doc_id: str) -> dict | None:
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM pages WHERE document_id = ? ORDER BY position ASC, created_at ASC LIMIT 1",
+            (doc_id,),
+        ).fetchone()
+    return _row(row)
+
+
+def next_position(doc_id: str) -> int:
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM pages WHERE document_id = ?", (doc_id,)
+        ).fetchone()
+    return int(row["pos"])
+
+
+def update_page(page_id: str, fields: dict) -> bool:
+    if not fields:
+        return False
+    cols = ", ".join(f"{k} = :{k}" for k in fields)
+    params = dict(fields)
+    params["_id"] = page_id
+    with connection() as conn:
+        cur = conn.execute(f"UPDATE pages SET {cols} WHERE id = :_id", params)
+    return cur.rowcount > 0
+
+
+def delete_page(page_id: str) -> dict | None:
+    """Xoá trang và đánh lại số thứ tự các trang còn lại. Trả về bản ghi đã xoá."""
+    with connection() as conn:
+        row = _row(conn.execute("SELECT * FROM pages WHERE id = ?", (page_id,)).fetchone())
+        if row is None:
+            return None
+        conn.execute("DELETE FROM pages WHERE id = ?", (page_id,))
+        rows = conn.execute(
+            "SELECT id FROM pages WHERE document_id = ? ORDER BY position ASC, created_at ASC",
+            (row["document_id"],),
+        ).fetchall()
+        for i, r in enumerate(rows):
+            conn.execute("UPDATE pages SET position = ? WHERE id = ?", (i, r["id"]))
+    return row
+
+
+def swap_positions(doc_id: str, page_a: str, pos_a: int, page_b: str, pos_b: int) -> None:
+    with connection() as conn:
+        # đặt tạm vị trí âm để không đụng ràng buộc nào (nếu có) rồi hoán đổi
+        conn.execute("UPDATE pages SET position = ? WHERE id = ?", (-1 - pos_a, page_a))
+        conn.execute("UPDATE pages SET position = ? WHERE id = ?", (pos_a, page_b))
+        conn.execute("UPDATE pages SET position = ? WHERE id = ?", (pos_b, page_a))
