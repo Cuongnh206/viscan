@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS pages (
     height         INTEGER NOT NULL,
     corners        TEXT NOT NULL,
     filter         TEXT NOT NULL,
+    ocr_text       TEXT NOT NULL DEFAULT '',
+    ocr_json       TEXT NOT NULL DEFAULT '',
     created_at     TEXT NOT NULL,
     updated_at     TEXT NOT NULL
 );
@@ -57,6 +59,12 @@ def init_db() -> None:
         if "owner_id" not in columns:
             conn.execute("ALTER TABLE documents ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_owner ON documents(owner_id, updated_at)")
+        # Nâng cấp DB cũ: thêm cột lưu kết quả OCR (văn bản + toạ độ dòng)
+        page_columns = {row["name"] for row in conn.execute("PRAGMA table_info(pages)").fetchall()}
+        if "ocr_text" not in page_columns:
+            conn.execute("ALTER TABLE pages ADD COLUMN ocr_text TEXT NOT NULL DEFAULT ''")
+        if "ocr_json" not in page_columns:
+            conn.execute("ALTER TABLE pages ADD COLUMN ocr_json TEXT NOT NULL DEFAULT ''")
 
 
 def _row(row: sqlite3.Row | None) -> dict | None:
@@ -80,17 +88,43 @@ def get_document(doc_id: str) -> dict | None:
         return _row(conn.execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone())
 
 
-def list_documents(owner_id: str) -> list[dict]:
+_DOC_SORTS = {
+    "updated": "d.updated_at DESC, d.created_at DESC",
+    "created": "d.created_at DESC",
+    "title": "d.title COLLATE NOCASE ASC, d.updated_at DESC",
+    "pages": "page_count DESC, d.updated_at DESC",
+}
+
+
+def _like_pattern(text: str) -> str:
+    """Bọc mẫu LIKE, thoát ký tự đại diện (% _ \\) để người dùng gõ gì khớp đúng nấy."""
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def list_documents(owner_id: str, q: str = "", sort: str = "updated") -> list[dict]:
+    """Danh sách tài liệu của một khách; `q` tìm trong tiêu đề và văn bản OCR của các trang."""
+    order = _DOC_SORTS.get(sort, _DOC_SORTS["updated"])
+    where = ["d.owner_id = ?"]
+    params: list = [owner_id]
+    query = (q or "").strip()
+    if query:
+        pattern = _like_pattern(query)
+        where.append(
+            "(d.title LIKE ? ESCAPE '\\' OR EXISTS ("
+            "SELECT 1 FROM pages p WHERE p.document_id = d.id AND p.ocr_text LIKE ? ESCAPE '\\'))"
+        )
+        params.extend([pattern, pattern])
+    sql = f"""
+        SELECT d.*,
+               (SELECT COUNT(*) FROM pages p WHERE p.document_id = d.id) AS page_count,
+               EXISTS (SELECT 1 FROM pages p WHERE p.document_id = d.id AND p.ocr_text != '') AS has_text
+        FROM documents d
+        WHERE {' AND '.join(where)}
+        ORDER BY {order}
+    """
     with connection() as conn:
-        rows = conn.execute(
-            """
-            SELECT d.*, (SELECT COUNT(*) FROM pages p WHERE p.document_id = d.id) AS page_count
-            FROM documents d
-            WHERE d.owner_id = ?
-            ORDER BY d.updated_at DESC, d.created_at DESC
-            """,
-            (owner_id,),
-        ).fetchall()
+        rows = conn.execute(sql, params).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -138,17 +172,18 @@ def delete_document(doc_id: str, owner_id: str) -> bool:
 
 
 def create_page(record: dict) -> dict:
+    rec = {"ocr_text": "", "ocr_json": "", **record}
     with connection() as conn:
         conn.execute(
             """
             INSERT INTO pages (id, document_id, position, original_file, processed_file,
-                               width, height, corners, filter, created_at, updated_at)
+                               width, height, corners, filter, ocr_text, ocr_json, created_at, updated_at)
             VALUES (:id, :document_id, :position, :original_file, :processed_file,
-                    :width, :height, :corners, :filter, :created_at, :updated_at)
+                    :width, :height, :corners, :filter, :ocr_text, :ocr_json, :created_at, :updated_at)
             """,
-            record,
+            rec,
         )
-    return record
+    return rec
 
 
 def get_page(page_id: str) -> dict | None:
@@ -222,6 +257,23 @@ def delete_page(page_id: str) -> dict | None:
         for i, r in enumerate(rows):
             conn.execute("UPDATE pages SET position = ? WHERE id = ?", (i, r["id"]))
     return row
+
+
+def reorder_page(doc_id: str, page_id: str, new_position: int) -> bool:
+    """Chuyển một trang tới vị trí `new_position` (0-based) và đánh lại số thứ tự các trang còn lại."""
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT id FROM pages WHERE document_id = ? ORDER BY position ASC, created_at ASC", (doc_id,)
+        ).fetchall()
+        ids = [r["id"] for r in rows]
+        if page_id not in ids:
+            return False
+        ids.remove(page_id)
+        idx = max(0, min(len(ids), int(new_position)))
+        ids.insert(idx, page_id)
+        for i, pid in enumerate(ids):
+            conn.execute("UPDATE pages SET position = ? WHERE id = ?", (i, pid))
+    return True
 
 
 def swap_positions(doc_id: str, page_a: str, pos_a: int, page_b: str, pos_b: int) -> None:

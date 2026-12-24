@@ -1,5 +1,10 @@
 FROM python:3.12-slim
 
+# Tesseract OCR + gói tiếng Việt/Anh cho tính năng nhận dạng chữ & PDF tìm kiếm được
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY requirements.txt .

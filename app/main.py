@@ -6,13 +6,13 @@ import secrets
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import config, repository as repo, services
+from . import config, ocr, repository as repo, services
 from .services import ServiceError
 
 _MEDIA_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -109,6 +109,14 @@ class MoveRequest(BaseModel):
     direction: Literal["left", "right"]
 
 
+class ReorderRequest(BaseModel):
+    position: int = Field(ge=0)
+
+
+class ProcessAllRequest(BaseModel):
+    filter: str
+
+
 # --------------------------------- giao diện ---------------------------------
 
 
@@ -137,12 +145,17 @@ def list_filters() -> dict:
     return {"default": DEFAULT_FILTER, "filters": [{"id": k, "label": v} for k, v in FILTERS.items()]}
 
 
+@app.get("/api/ocr/status")
+def ocr_status() -> dict:
+    return ocr.status()
+
+
 # --------------------------------- tài liệu ---------------------------------
 
 
 @app.get("/api/documents")
-def get_documents(request: Request) -> dict:
-    return {"documents": services.list_documents(_owner(request))}
+def get_documents(request: Request, q: str = "", sort: str = "updated") -> dict:
+    return {"documents": services.list_documents(_owner(request), q=q, sort=sort)}
 
 
 @app.post("/api/documents", status_code=201)
@@ -176,13 +189,78 @@ async def upload_page(doc_id: str, request: Request, file: UploadFile = File(...
     return await run_in_threadpool(services.create_page, doc_id, data, owner)
 
 
-@app.get("/api/documents/{doc_id}/export.pdf")
-async def export_document_pdf(doc_id: str, request: Request) -> FileResponse:
+@app.post("/api/documents/{doc_id}/id-card", status_code=201)
+async def upload_id_card(
+    doc_id: str,
+    request: Request,
+    front: UploadFile = File(...),
+    back: UploadFile = File(...),
+    filter: str | None = Form(None),
+) -> dict:
+    """Ghép mặt trước + mặt sau CCCD/CMND thành một trang A4."""
     owner = _owner(request)
-    path, filename = await run_in_threadpool(services.export_pdf, doc_id, owner)
+    front_bytes = await front.read(config.MAX_UPLOAD_BYTES + 1)
+    back_bytes = await back.read(config.MAX_UPLOAD_BYTES + 1)
+    limit_mb = config.MAX_UPLOAD_BYTES // (1024 * 1024)
+    if len(front_bytes) > config.MAX_UPLOAD_BYTES or len(back_bytes) > config.MAX_UPLOAD_BYTES:
+        raise ServiceError(f"Ảnh quá lớn. Mỗi ảnh tối đa {limit_mb}MB.", 413)
+    return await run_in_threadpool(
+        services.create_id_card_page, doc_id, front_bytes, back_bytes, owner, filter
+    )
+
+
+@app.post("/api/documents/{doc_id}/process-all")
+async def process_all_pages(doc_id: str, payload: ProcessAllRequest, request: Request) -> dict:
+    owner = _owner(request)
+    return await run_in_threadpool(services.process_all_pages, doc_id, payload.filter, owner)
+
+
+@app.post("/api/documents/{doc_id}/ocr")
+async def ocr_document(doc_id: str, request: Request, force: bool = False) -> dict:
+    owner = _owner(request)
+    return await run_in_threadpool(services.ocr_document, doc_id, owner, force)
+
+
+@app.get("/api/documents/{doc_id}/export.pdf")
+async def export_document_pdf(
+    doc_id: str,
+    request: Request,
+    quality: Literal["small", "medium", "high"] = "high",
+    password: str = "",
+    watermark: str = "",
+    searchable: bool = True,
+) -> FileResponse:
+    owner = _owner(request)
+    path, filename = await run_in_threadpool(
+        services.export_pdf, doc_id, owner, quality, password, watermark, searchable
+    )
     return FileResponse(
         path,
         media_type="application/pdf",
+        filename=filename,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/documents/{doc_id}/export.zip")
+async def export_document_zip(doc_id: str, request: Request) -> FileResponse:
+    owner = _owner(request)
+    path, filename = await run_in_threadpool(services.export_zip, doc_id, owner)
+    return FileResponse(
+        path,
+        media_type="application/zip",
+        filename=filename,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/documents/{doc_id}/export.long.jpg")
+async def export_document_long_image(doc_id: str, request: Request, width: int = 1080) -> FileResponse:
+    owner = _owner(request)
+    path, filename = await run_in_threadpool(services.export_long_image, doc_id, owner, width)
+    return FileResponse(
+        path,
+        media_type="image/jpeg",
         filename=filename,
         headers={"Cache-Control": "no-store"},
     )
@@ -213,6 +291,24 @@ async def move_page(page_id: str, payload: MoveRequest, request: Request) -> dic
     owner = _owner(request)
     pages = await run_in_threadpool(services.move_page, page_id, payload.direction, owner)
     return {"pages": pages}
+
+
+@app.post("/api/pages/{page_id}/reorder")
+async def reorder_page(page_id: str, payload: ReorderRequest, request: Request) -> dict:
+    owner = _owner(request)
+    pages = await run_in_threadpool(services.reorder_page, page_id, payload.position, owner)
+    return {"pages": pages}
+
+
+@app.get("/api/pages/{page_id}/text")
+def get_page_text(page_id: str, request: Request) -> dict:
+    return services.get_page_text(page_id, _owner(request))
+
+
+@app.post("/api/pages/{page_id}/ocr")
+async def ocr_page(page_id: str, request: Request, force: bool = True) -> dict:
+    owner = _owner(request)
+    return await run_in_threadpool(services.ocr_page, page_id, owner, force)
 
 
 @app.delete("/api/pages/{page_id}")

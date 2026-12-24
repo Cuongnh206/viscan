@@ -171,3 +171,28 @@ def test_filters_output_and_ink_survival():
 
     with pytest.raises(ValueError):
         apply_filter(warped, "khong_ton_tai")
+
+
+def test_lighten_and_print_filters():
+    """Bộ lọc mới kiểu CamScanner: Làm sáng làm nền giấy sáng hơn, In sắc nét giữ nét đậm rõ."""
+    assert {"lighten", "print"} <= set(FILTERS)
+    desk = make_desk()
+    img, true_corners = place_page(desk, make_page(), angle_deg=5.0)
+    h, w = img.shape[:2]
+    ramp = np.linspace(0.5, 1.0, w, dtype=np.float32)[None, :, None]
+    shadowed = np.clip(img.astype(np.float32) * ramp, 0, 255).astype(np.uint8)
+    warped = warp_document(shadowed, true_corners)
+
+    light = apply_filter(warped, "lighten")
+    assert light.shape == warped.shape and light.dtype == np.uint8
+    assert light.mean() > warped.mean() + 5  # sáng hơn ảnh gốc
+    # nền giấy hai bên đều trắng dù có bóng đổ
+    assert light[12:42, 15:140].mean() > 235
+    assert light[12:42, -140:-15].mean() > 235
+
+    prt = apply_filter(warped, "print")
+    assert prt.shape == warped.shape and prt.dtype == np.uint8
+    assert prt.mean() > 150
+    gray = cv2.cvtColor(prt, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    assert gray[12:42, 15:140].mean() > 240  # nền trắng sạch
+    assert float((gray < 90).mean()) > 0.005  # vẫn còn nét chữ đậm

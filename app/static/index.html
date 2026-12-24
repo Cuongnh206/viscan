@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#2563eb">
-  <meta name="description" content="ViScan — scan tài liệu: tự cắt góc, làm phẳng, làm sạch ảnh và xuất PDF.">
+  <meta name="description" content="ViScan — scan tài liệu kiểu CamScanner: chụp nhiều trang, tự cắt góc, 7 bộ lọc, OCR nhận dạng chữ, ghép CCCD 2 mặt, xuất PDF có mật khẩu / watermark.">
   <title>ViScan — Scan tài liệu của bạn</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/styles.css">
@@ -26,73 +26,128 @@
           <div class="brand-tag">Scan tài liệu của bạn</div>
         </div>
       </div>
+      <div class="topbar-badge" title="Mỗi khách có thư viện riêng, không cần đăng nhập">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.4-3 7.4-7 9-4-1.6-7-4.6-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>
+        <span>Riêng tư</span>
+      </div>
     </header>
 
     <main class="home-main">
-      <section class="hero">
-        <div class="hero-text">
-          <h1>Scan tài liệu<br><span class="grad">nhanh &amp; sắc nét</span></h1>
-          <p>Tự động phát hiện 4 góc, làm phẳng phối cảnh, làm sạch ảnh và xuất PDF chỉ trong vài giây.</p>
-          <button id="btn-new-scan" class="btn btn-primary btn-lg" type="button">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
-              <circle cx="12" cy="12" r="3.2"/>
+      <!-- Ô tìm kiếm -->
+      <div class="searchbar" role="search">
+        <svg class="search-ico" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+        <input id="search-input" type="search" placeholder="Tìm theo tên tài liệu hoặc chữ trong ảnh (OCR)…" aria-label="Tìm kiếm tài liệu" autocomplete="off" enterkeyhint="search">
+        <button id="search-clear" class="search-clear hidden" type="button" aria-label="Xoá tìm kiếm">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <!-- Hành động nhanh kiểu CamScanner -->
+      <section class="quick-actions" aria-label="Bắt đầu nhanh">
+        <button id="btn-new-scan" class="qa qa-primary" type="button">
+          <span class="qa-ico">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.4"/>
             </svg>
-            Quét tài liệu mới
-          </button>
-        </div>
-        <div class="hero-art" aria-hidden="true">
-          <svg viewBox="0 0 340 250" width="100%" height="100%">
-            <defs>
-              <linearGradient id="heroGrad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#2563eb"/>
-                <stop offset="1" stop-color="#06b6d4"/>
-              </linearGradient>
-              <linearGradient id="heroCard" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#ffffff"/>
-                <stop offset="1" stop-color="#eef4ff"/>
-              </linearGradient>
-            </defs>
-            <rect x="86" y="30" width="168" height="200" rx="14" fill="url(#heroCard)" stroke="#d7e2f5" stroke-width="2" transform="rotate(-5 170 130)"/>
-            <g transform="rotate(-5 170 130)" fill="#c7d6ef">
-              <rect x="108" y="62" width="92" height="11" rx="5.5" fill="#93b4f5"/>
-              <rect x="108" y="88" width="124" height="7" rx="3.5"/>
-              <rect x="108" y="104" width="110" height="7" rx="3.5"/>
-              <rect x="108" y="120" width="124" height="7" rx="3.5"/>
-              <rect x="108" y="136" width="84" height="7" rx="3.5"/>
-              <rect x="108" y="162" width="124" height="7" rx="3.5"/>
-              <rect x="108" y="178" width="96" height="7" rx="3.5"/>
-              <rect x="108" y="196" width="60" height="7" rx="3.5" fill="#93b4f5"/>
-            </g>
-            <g fill="none" stroke="url(#heroGrad)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M58 102V78a12 12 0 0 1 12-12h24"/>
-              <path d="M282 102V78a12 12 0 0 0-12-12h-24"/>
-              <path d="M282 148v24a12 12 0 0 1-12 12h-24"/>
-              <path d="M58 148v24a12 12 0 0 0 12 12h24"/>
-            </g>
-            <line x1="40" y1="125" x2="300" y2="125" stroke="url(#heroGrad)" stroke-width="2.5" stroke-dasharray="2 9" stroke-linecap="round" opacity=".75"/>
-            <circle cx="285" cy="48" r="20" fill="url(#heroGrad)"/>
-            <path d="M277 48.5l5.5 5.5L294 43" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </div>
+          </span>
+          <span class="qa-text"><strong>Chụp tài liệu</strong><small>Chụp nhiều trang liên tiếp</small></span>
+        </button>
+        <button id="qa-gallery" class="qa" type="button">
+          <span class="qa-ico qa-ico-teal">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/>
+            </svg>
+          </span>
+          <span class="qa-text"><strong>Nhập ảnh</strong><small>Chọn nhiều ảnh cùng lúc</small></span>
+        </button>
+        <button id="qa-idcard" class="qa" type="button">
+          <span class="qa-ico qa-ico-violet">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.5" y="5" width="19" height="14" rx="2.5"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.6-1.5 1.6-2.2 3-2.2s2.4.7 3 2.2M14.5 10h4M14.5 13.5h4"/>
+            </svg>
+          </span>
+          <span class="qa-text"><strong>Ghép CCCD / CMND</strong><small>2 mặt trên 1 trang A4</small></span>
+        </button>
       </section>
 
       <section class="docs-section">
         <div class="section-head">
-          <h2>Tài liệu của bạn</h2>
-          <span id="docs-count" class="muted"></span>
+          <div class="section-title">
+            <h2>Tài liệu của bạn</h2>
+            <span id="docs-count" class="muted"></span>
+          </div>
+          <label class="sort-wrap" title="Sắp xếp">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h11M4 12h8M4 17h5M17 9l3-3 3 3M20 6v12"/></svg>
+            <select id="sort-select" aria-label="Sắp xếp tài liệu">
+              <option value="updated">Mới cập nhật</option>
+              <option value="created">Mới tạo</option>
+              <option value="title">Tên A → Z</option>
+              <option value="pages">Nhiều trang</option>
+            </select>
+          </label>
         </div>
         <div id="docs-grid" class="docs-grid"></div>
         <div id="docs-empty" class="empty-state hidden">
-          <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
-            <path d="M14 3v5h5M9 13h6M9 17h4"/>
-          </svg>
-          <h3>Chưa có tài liệu nào</h3>
-          <p>Bấm <strong>Quét tài liệu mới</strong> để chụp hoặc chọn ảnh tài liệu đầu tiên của bạn.</p>
+          <div class="empty-art" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>
+            </svg>
+          </div>
+          <h3 id="docs-empty-title">Chưa có tài liệu nào</h3>
+          <p id="docs-empty-text">Bấm <strong>Chụp tài liệu</strong> để quét trang đầu tiên, hoặc <strong>Nhập ảnh</strong> có sẵn trong máy.</p>
+          <button id="docs-empty-scan" class="btn btn-primary" type="button">Quét tài liệu đầu tiên</button>
         </div>
       </section>
     </main>
+
+    <div class="mobile-cta">
+      <button id="btn-new-scan-mobile" class="btn btn-primary btn-lg" type="button">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.4"/>
+        </svg>
+        Quét tài liệu mới
+      </button>
+    </div>
+  </section>
+
+  <!-- ============================ CAMERA SCANNER ============================ -->
+  <section id="view-camera" class="view camera-view" aria-label="Chụp tài liệu">
+    <video id="cam-video" playsinline autoplay muted></video>
+    <div class="cam-shade" aria-hidden="true">
+      <div class="cam-frame">
+        <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+        <span class="cam-scanline"></span>
+      </div>
+      <p class="cam-hint">Đặt tài liệu vào khung — ViScan sẽ tự cắt góc &amp; làm phẳng</p>
+    </div>
+    <header class="cam-top">
+      <button id="cam-close" class="cam-round" type="button" aria-label="Đóng camera">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div class="cam-title">Chụp tài liệu <span id="cam-count" class="cam-count hidden"></span></div>
+      <button id="cam-torch" class="cam-round hidden" type="button" aria-label="Bật/tắt đèn flash" title="Đèn flash">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L5 13h6l-1 9 8-11h-6z"/></svg>
+      </button>
+    </header>
+    <div id="cam-captured" class="cam-captured" aria-label="Các trang đã chụp"></div>
+    <footer class="cam-bottom">
+      <button id="cam-gallery" class="cam-side" type="button">Thư viện</button>
+      <button id="cam-shutter" class="shutter" type="button" aria-label="Chụp trang">
+        <span class="shutter-ring"></span>
+      </button>
+      <button id="cam-done" class="cam-done" type="button" disabled>Xong</button>
+    </footer>
+    <div id="cam-fallback" class="cam-fallback hidden" role="alert">
+      <div class="cam-fallback-card">
+        <div class="cam-fallback-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.4"/></svg>
+        </div>
+        <h3>Không mở được camera trực tiếp</h3>
+        <p id="cam-fallback-text">Trình duyệt chưa cho phép dùng camera. Bạn vẫn có thể chụp bằng ứng dụng camera của máy hoặc chọn ảnh có sẵn.</p>
+        <button id="cam-fallback-native" class="btn btn-primary btn-lg" type="button">Mở camera điện thoại / máy</button>
+        <button id="cam-fallback-gallery" class="btn btn-ghost" type="button">Chọn ảnh từ thư viện</button>
+      </div>
+    </div>
   </section>
 
   <!-- ============================ EDITOR ============================ -->
@@ -102,11 +157,11 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
       </button>
       <input id="doc-title" class="doc-title" type="text" maxlength="120" placeholder="Tên tài liệu" aria-label="Tên tài liệu" autocomplete="off">
-      <button id="btn-export" class="btn btn-primary btn-sm" type="button" title="Xuất tài liệu thành PDF">
+      <button id="btn-export" class="btn btn-primary btn-sm" type="button" title="Xuất tài liệu (PDF, ảnh ZIP, ảnh dài)">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>
         </svg>
-        <span>Xuất PDF</span>
+        <span>Xuất</span>
       </button>
     </header>
 
@@ -168,6 +223,13 @@
             </svg>
             <span>Ra sau</span>
           </button>
+          <button id="btn-ocr" class="tool-btn" type="button" title="Nhận dạng chữ (OCR) trên trang này">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
+              <path d="M8 9h8M8 12.5h8M8 16h5"/>
+            </svg>
+            <span>Nhận dạng chữ</span>
+          </button>
           <button id="btn-delete-page" class="tool-btn danger" type="button" title="Xóa trang đang chọn">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/>
@@ -176,7 +238,13 @@
           </button>
         </div>
 
-        <div id="filters" class="filters" role="group" aria-label="Bộ lọc làm sạch ảnh"></div>
+        <div class="filter-row">
+          <div id="filters" class="filters" role="group" aria-label="Bộ lọc làm sạch ảnh"></div>
+          <button id="btn-apply-all" class="apply-all" type="button" title="Áp dụng bộ lọc đang chọn cho tất cả các trang">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+            <span>Tất cả trang</span>
+          </button>
+        </div>
         <div id="pages-strip" class="pages-strip" aria-label="Các trang trong tài liệu"></div>
       </div>
     </div>
@@ -185,8 +253,10 @@
   <!-- ============================ OVERLAYS ============================ -->
   <input type="file" id="input-camera" accept="image/*" capture="environment" hidden>
   <input type="file" id="input-gallery" accept="image/*" multiple hidden>
+  <input type="file" id="id-front-input" accept="image/*" hidden>
+  <input type="file" id="id-back-input" accept="image/*" hidden>
 
-  <!-- Bottom sheet: chọn nguồn ảnh -->
+  <!-- Bottom sheet: thêm trang (trong editor) -->
   <div id="sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-label="Thêm trang">
     <div class="sheet">
       <div class="sheet-handle" aria-hidden="true"></div>
@@ -197,17 +267,122 @@
             <path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.4"/>
           </svg>
         </span>
-        <span><strong>Chụp ảnh</strong><small>Dùng camera để chụp tài liệu</small></span>
+        <span><strong>Chụp nhiều trang</strong><small>Chụp liên tiếp không cần thoát ra</small></span>
       </button>
       <button id="opt-gallery" class="sheet-option" type="button">
-        <span class="sheet-ico">
+        <span class="sheet-ico ico-teal">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/>
           </svg>
         </span>
         <span><strong>Chọn từ thiết bị</strong><small>Có thể chọn nhiều ảnh cùng lúc</small></span>
       </button>
+      <button id="opt-idcard" class="sheet-option" type="button">
+        <span class="sheet-ico ico-violet">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2.5" y="5" width="19" height="14" rx="2.5"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.6-1.5 1.6-2.2 3-2.2s2.4.7 3 2.2M14.5 10h4M14.5 13.5h4"/>
+          </svg>
+        </span>
+        <span><strong>Ghép CCCD / CMND 2 mặt</strong><small>Mặt trước + mặt sau trên 1 trang A4</small></span>
+      </button>
       <button id="opt-cancel" class="sheet-cancel" type="button">Hủy</button>
+    </div>
+  </div>
+
+  <!-- Bottom sheet: ghép CCCD 2 mặt -->
+  <div id="idcard-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="idcard-title">
+    <div class="sheet sheet-wide">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-title" id="idcard-title">Ghép CCCD / CMND 2 mặt</div>
+      <p class="sheet-desc">Chọn hoặc chụp ảnh <strong>mặt trước</strong> và <strong>mặt sau</strong>. ViScan tự cắt phôi cảnh từng mặt rồi ghép lên một trang A4 nền trắng.</p>
+      <div class="id-slots">
+        <button id="id-slot-front" class="id-slot" type="button">
+          <img id="id-front-preview" alt="" class="hidden">
+          <span class="id-slot-empty">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.6-1.5 1.6-2.2 3-2.2s2.4.7 3 2.2M14.5 10h4M14.5 13.5h4"/></svg>
+            <strong>Mặt trước</strong><small>Bấm để chọn / chụp</small>
+          </span>
+          <span class="id-slot-tag">Mặt trước</span>
+        </button>
+        <button id="id-slot-back" class="id-slot" type="button">
+          <img id="id-back-preview" alt="" class="hidden">
+          <span class="id-slot-empty">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.6-1.5 1.6-2.2 3-2.2s2.4.7 3 2.2M14.5 10h4M14.5 13.5h4"/></svg>
+            <strong>Mặt sau</strong><small>Bấm để chọn / chụp</small>
+          </span>
+          <span class="id-slot-tag">Mặt sau</span>
+        </button>
+      </div>
+      <p class="sheet-tip">Mẹo: đặt thẻ trên nền tối, chụp trọn 4 góc thẻ để tự cắt đẹp nhất.</p>
+      <button id="idcard-submit" class="btn btn-primary btn-lg btn-block" type="button" disabled>Ghép thành trang A4</button>
+      <button id="idcard-cancel" class="sheet-cancel" type="button">Hủy</button>
+    </div>
+  </div>
+
+  <!-- Bottom sheet: xuất tài liệu -->
+  <div id="export-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="export-title">
+    <div class="sheet sheet-wide">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-title" id="export-title">Xuất tài liệu</div>
+      <p class="sheet-desc" id="export-subtitle"></p>
+
+      <div class="export-section">
+        <div class="export-label">Chất lượng PDF</div>
+        <div class="segmented" role="group" aria-label="Chất lượng PDF">
+          <button type="button" class="seg" data-quality="small">Nhỏ gọn</button>
+          <button type="button" class="seg" data-quality="medium">Vừa</button>
+          <button type="button" class="seg active" data-quality="high">Cao</button>
+        </div>
+        <div class="export-fields">
+          <label class="field">
+            <span>Mật khẩu bảo vệ <em>(tuỳ chọn)</em></span>
+            <input id="export-password" type="text" maxlength="64" placeholder="Từ 4 ký tự — để trống nếu không khoá" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span>Watermark <em>(tuỳ chọn)</em></span>
+            <input id="export-watermark" type="text" maxlength="60" placeholder="VD: BẢN SAO, TÀI LIỆU NỘI BỘ" autocomplete="off">
+          </label>
+          <label class="check-line">
+            <input id="export-searchable" type="checkbox" checked>
+            <span>Tạo PDF tìm kiếm / copy được chữ <em>(dùng OCR của các trang đã nhận dạng)</em></span>
+          </label>
+          <p class="export-hint">Khổ giấy tự động theo tỉ lệ trang: A4 / Letter / phù hợp nội dung — không cần chỉnh.</p>
+        </div>
+        <button id="export-pdf-btn" class="btn btn-primary btn-lg btn-block" type="button">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+          Xuất PDF
+        </button>
+      </div>
+
+      <div class="export-alt">
+        <button id="export-zip-btn" class="alt-btn" type="button">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/></svg>
+          <span><strong>Ảnh gốc (ZIP)</strong><small>Từng trang JPG/PNG</small></span>
+        </button>
+        <button id="export-long-btn" class="alt-btn" type="button">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="7" rx="1.5"/><rect x="7" y="11.5" width="10" height="10" rx="1.5"/></svg>
+          <span><strong>Ảnh dài (JPG)</strong><small>Nối tất cả trang</small></span>
+        </button>
+      </div>
+      <button id="export-cancel" class="sheet-cancel" type="button">Đóng</button>
+    </div>
+  </div>
+
+  <!-- Bottom sheet: văn bản OCR -->
+  <div id="ocr-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ocr-title">
+    <div class="sheet sheet-wide">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-title" id="ocr-title">Văn bản OCR</div>
+      <div id="ocr-status" class="ocr-status"></div>
+      <div class="ocr-box">
+        <pre id="ocr-text" class="ocr-text" tabindex="0"></pre>
+      </div>
+      <div class="ocr-actions">
+        <button id="ocr-copy" class="btn btn-ghost btn-sm" type="button">Sao chép</button>
+        <button id="ocr-recognize" class="btn btn-ghost btn-sm" type="button">Nhận dạng lại trang</button>
+        <button id="ocr-recognize-all" class="btn btn-primary btn-sm" type="button">Nhận dạng tất cả trang</button>
+      </div>
+      <button id="ocr-close" class="sheet-cancel" type="button">Đóng</button>
     </div>
   </div>
 

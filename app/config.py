@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 APP_NAME = "ViScan"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("VISCAN_DATA_DIR") or (BASE_DIR / "data")).resolve()
@@ -15,6 +15,12 @@ EXPORTS_DIR = DATA_DIR / "exports"
 DB_PATH = DATA_DIR / "viscan.db"
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+FONT_REGULAR = ASSETS_DIR / "NotoSans-Regular.ttf"  # font hỗ trợ tiếng Việt (watermark, lớp chữ PDF)
+FONT_BOLD = ASSETS_DIR / "NotoSans-Bold.ttf"
+
+# Ngôn ngữ OCR (Tesseract). Cần gói traineddata tương ứng (Docker đã cài vie + eng).
+OCR_LANG = os.environ.get("VISCAN_OCR_LANG") or "vie+eng"
 
 MAX_UPLOAD_BYTES = 40 * 1024 * 1024  # 40 MB mỗi ảnh
 MAX_IMAGE_PIXELS = 120_000_000  # chặn ảnh quá khổ (decompression bomb)

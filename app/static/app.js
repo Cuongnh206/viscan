@@ -1,12 +1,15 @@
 /* ===================== ViScan — frontend (vanilla JS) ===================== */
 'use strict';
 
+/* Bộ lọc: id phải khớp backend (app/cv/enhance.py). `css` chỉ dùng để vẽ ảnh thu nhỏ xem trước. */
 const FILTERS = [
-  { id: 'original', label: 'Gốc' },
-  { id: 'magic_color', label: 'Magic Color' },
-  { id: 'enhance', label: 'Tăng cường' },
-  { id: 'grayscale', label: 'Xám' },
-  { id: 'bw', label: 'Đen trắng' },
+  { id: 'original', label: 'Gốc', css: 'none' },
+  { id: 'magic_color', label: 'Magic Color', css: 'contrast(1.22) saturate(1.22) brightness(1.06)' },
+  { id: 'enhance', label: 'Tăng cường', css: 'contrast(1.1) brightness(1.04) saturate(1.06)' },
+  { id: 'lighten', label: 'Làm sáng', css: 'brightness(1.26) contrast(1.04) saturate(1.05)' },
+  { id: 'print', label: 'In sắc nét', css: 'contrast(1.5) saturate(1.35) brightness(1.06)' },
+  { id: 'grayscale', label: 'Xám', css: 'grayscale(1) contrast(1.15) brightness(1.06)' },
+  { id: 'bw', label: 'Đen trắng', css: 'grayscale(1) contrast(2.4) brightness(1.18)' },
 ];
 
 const ICON_DOC = `<svg viewBox="0 0 24 24" width="46" height="46" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`;
@@ -18,10 +21,35 @@ const $ = (id) => document.getElementById(id);
 const els = {
   viewHome: $('view-home'),
   viewEditor: $('view-editor'),
+  viewCamera: $('view-camera'),
+  // home
   btnNewScan: $('btn-new-scan'),
+  btnNewScanMobile: $('btn-new-scan-mobile'),
+  docsEmptyScan: $('docs-empty-scan'),
+  docsEmptyTitle: $('docs-empty-title'),
+  docsEmptyText: $('docs-empty-text'),
+  qaGallery: $('qa-gallery'),
+  qaIdcard: $('qa-idcard'),
+  searchInput: $('search-input'),
+  searchClear: $('search-clear'),
+  sortSelect: $('sort-select'),
   docsGrid: $('docs-grid'),
   docsEmpty: $('docs-empty'),
   docsCount: $('docs-count'),
+  // camera
+  camVideo: $('cam-video'),
+  camClose: $('cam-close'),
+  camTorch: $('cam-torch'),
+  camCaptured: $('cam-captured'),
+  camShutter: $('cam-shutter'),
+  camGallery: $('cam-gallery'),
+  camDone: $('cam-done'),
+  camCount: $('cam-count'),
+  camFallback: $('cam-fallback'),
+  camFallbackText: $('cam-fallback-text'),
+  camFallbackNative: $('cam-fallback-native'),
+  camFallbackGallery: $('cam-fallback-gallery'),
+  // editor
   btnBack: $('btn-back'),
   docTitle: $('doc-title'),
   btnExport: $('btn-export'),
@@ -35,21 +63,56 @@ const els = {
   busy: $('busy'),
   busyText: $('busy-text'),
   viewToolbar: $('view-toolbar'),
-  toolbar: $('view-toolbar'),
   btnEditCorners: $('btn-edit-corners'),
   btnRotateLeft: $('btn-rotate-left'),
   btnRotateRight: $('btn-rotate-right'),
   btnMoveLeft: $('btn-move-left'),
   btnMoveRight: $('btn-move-right'),
+  btnOcr: $('btn-ocr'),
   btnDeletePage: $('btn-delete-page'),
   filters: $('filters'),
+  btnApplyAll: $('btn-apply-all'),
   pagesStrip: $('pages-strip'),
+  // inputs
   inputCamera: $('input-camera'),
   inputGallery: $('input-gallery'),
+  idFrontInput: $('id-front-input'),
+  idBackInput: $('id-back-input'),
+  // add-page sheet
   sheet: $('sheet'),
   optCamera: $('opt-camera'),
   optGallery: $('opt-gallery'),
+  optIdcard: $('opt-idcard'),
   optCancel: $('opt-cancel'),
+  // id card sheet
+  idcardSheet: $('idcard-sheet'),
+  idSlotFront: $('id-slot-front'),
+  idSlotBack: $('id-slot-back'),
+  idFrontPreview: $('id-front-preview'),
+  idBackPreview: $('id-back-preview'),
+  idcardSubmit: $('idcard-submit'),
+  idcardCancel: $('idcard-cancel'),
+  // export sheet
+  exportSheet: $('export-sheet'),
+  exportTitle: $('export-title'),
+  exportSubtitle: $('export-subtitle'),
+  exportPassword: $('export-password'),
+  exportWatermark: $('export-watermark'),
+  exportSearchable: $('export-searchable'),
+  exportPdfBtn: $('export-pdf-btn'),
+  exportZipBtn: $('export-zip-btn'),
+  exportLongBtn: $('export-long-btn'),
+  exportCancel: $('export-cancel'),
+  // ocr sheet
+  ocrSheet: $('ocr-sheet'),
+  ocrTitle: $('ocr-title'),
+  ocrStatus: $('ocr-status'),
+  ocrText: $('ocr-text'),
+  ocrCopy: $('ocr-copy'),
+  ocrRecognize: $('ocr-recognize'),
+  ocrRecognizeAll: $('ocr-recognize-all'),
+  ocrClose: $('ocr-close'),
+  // modal & toast
   modal: $('modal'),
   modalTitle: $('modal-title'),
   modalMsg: $('modal-msg'),
@@ -71,10 +134,19 @@ const state = {
   drag: null,
   busyDepth: 0,
   busyText: '',
+  scanTarget: 'new', // 'new' | 'current' — camera / thư viện ảnh thêm vào đâu
 };
 
 const stageState = { key: null, img: null, geom: null };
 let renderToken = 0;
+
+const camState = { stream: null, torchOn: false, torchSupported: false, shots: [], busy: false, startToken: 0, watchdog: null };
+const idState = { target: 'new', front: null, back: null, frontUrl: null, backUrl: null };
+const exportState = { docId: null, title: '', quality: 'high', running: false };
+const ocrState = { pageId: null, text: '', status: null, busy: false };
+const reorder = { cand: null, drag: null, timer: null };
+let suppressThumbClick = false;
+let searchTimer = null;
 
 /* ---------------------------- Utils ---------------------------- */
 function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
@@ -85,6 +157,10 @@ function cloneCorners(corners) {
 
 function escapeHtml(str) {
   return String(str ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function safeFileName(title) {
+  return String(title || 'tai-lieu').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'tai-lieu';
 }
 
 function timeAgo(iso) {
@@ -179,21 +255,31 @@ function closeModal(result) {
   if (r) r(result);
 }
 
-/* ---------------------------- Sheet ---------------------------- */
+/* ---------------------------- Sheets ---------------------------- */
 function openSheet() { els.sheet.classList.remove('hidden'); }
 function closeSheet() { els.sheet.classList.add('hidden'); }
+function closeExportSheet() { els.exportSheet.classList.add('hidden'); }
+function closeOcrSheet() { els.ocrSheet.classList.add('hidden'); ocrState.pageId = null; }
+function closeIdSheet() { els.idcardSheet.classList.add('hidden'); }
 
 /* ---------------------------- Views ---------------------------- */
 function showView(name) {
+  if (name !== 'camera') stopCamera();
   state.view = name;
   els.viewHome.classList.toggle('active', name === 'home');
   els.viewEditor.classList.toggle('active', name === 'editor');
+  els.viewCamera.classList.toggle('active', name === 'camera');
+  document.body.classList.toggle('in-camera', name === 'camera');
 }
 
 /* ============================== HOME ============================== */
 async function refreshDocuments() {
   try {
-    const data = await api('/api/documents');
+    const params = new URLSearchParams();
+    const q = (els.searchInput.value || '').trim();
+    if (q) params.set('q', q);
+    params.set('sort', els.sortSelect.value || 'updated');
+    const data = await api(`/api/documents?${params.toString()}`);
     state.documents = data.documents || [];
     renderDocuments();
   } catch (e) {
@@ -203,8 +289,14 @@ async function refreshDocuments() {
 
 function renderDocuments() {
   const docs = state.documents;
-  els.docsCount.textContent = docs.length ? `${docs.length} tài liệu` : '';
+  const q = (els.searchInput.value || '').trim();
+  els.docsCount.textContent = docs.length ? `${docs.length} ${q ? 'kết quả' : 'tài liệu'}` : '';
   els.docsEmpty.classList.toggle('hidden', docs.length > 0);
+  els.docsEmptyTitle.textContent = q ? `Không tìm thấy “${q}”` : 'Chưa có tài liệu nào';
+  els.docsEmptyText.innerHTML = q
+    ? 'Thử từ khoá khác, hoặc dùng <strong>Nhận dạng chữ (OCR)</strong> cho tài liệu để tìm được theo nội dung bên trong trang.'
+    : 'Bấm <strong>Chụp tài liệu</strong> để quét trang đầu tiên, hoặc <strong>Nhập ảnh</strong> có sẵn trong máy.';
+  els.docsEmptyScan.classList.toggle('hidden', !!q);
   els.docsGrid.innerHTML = '';
   for (const d of docs) {
     const card = document.createElement('article');
@@ -217,14 +309,15 @@ function renderDocuments() {
       <button class="doc-thumb" type="button" data-action="open" aria-label="Mở ${escapeHtml(d.title)}">
         ${thumbInner}
         <span class="badge">${d.page_count} trang</span>
+        ${d.has_text ? '<span class="badge badge-ocr">OCR</span>' : ''}
       </button>
       <div class="doc-info">
         <div class="doc-info-text">
           <button class="doc-name" type="button" data-action="open" title="${escapeHtml(d.title)}">${escapeHtml(d.title)}</button>
-          <div class="doc-meta">Cập nhật ${escapeHtml(timeAgo(d.updated_at))}</div>
+          <div class="doc-meta">${escapeHtml(timeAgo(d.updated_at))}</div>
         </div>
         <div class="doc-actions">
-          <button class="icon-btn" type="button" data-action="export" title="Xuất PDF" aria-label="Xuất PDF">${ICON_DOWNLOAD}</button>
+          <button class="icon-btn" type="button" data-action="export" title="Xuất tài liệu" aria-label="Xuất tài liệu">${ICON_DOWNLOAD}</button>
           <button class="icon-btn danger" type="button" data-action="delete" title="Xóa tài liệu" aria-label="Xóa tài liệu">${ICON_TRASH}</button>
         </div>
       </div>`;
@@ -232,18 +325,22 @@ function renderDocuments() {
   }
 }
 
-async function onNewScan() {
-  if (els.btnNewScan.disabled) return;
-  els.btnNewScan.disabled = true;
-  try {
-    const doc = await api('/api/documents', { method: 'POST', json: {} });
-    await openEditor(doc.id);
-    if (state.view === 'editor' && state.doc && state.doc.pages.length === 0) openSheet();
-  } catch (e) {
-    toast(e.message, 'error');
-  } finally {
-    els.btnNewScan.disabled = false;
-  }
+function onSearchInput() {
+  els.searchClear.classList.toggle('hidden', !els.searchInput.value);
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(refreshDocuments, 280);
+}
+
+function clearSearch() {
+  els.searchInput.value = '';
+  els.searchClear.classList.add('hidden');
+  clearTimeout(searchTimer);
+  refreshDocuments();
+}
+
+function onNewScan() {
+  if (state.busyDepth > 0) return;
+  openScanner('new');
 }
 
 async function onDocsGridClick(e) {
@@ -258,7 +355,7 @@ async function onDocsGridClick(e) {
   if (action === 'open') {
     openEditor(id);
   } else if (action === 'export') {
-    exportPdf(id, doc.title);
+    openExportSheet(id, doc.title);
   } else if (action === 'delete') {
     const ok = await confirmDialog({
       title: 'Xóa tài liệu?',
@@ -273,6 +370,395 @@ async function onDocsGridClick(e) {
     } catch (err) {
       toast(err.message, 'error');
     }
+  }
+}
+
+/* ============================== CAMERA SCANNER ============================== */
+async function openScanner(target) {
+  state.scanTarget = target;
+  closeSheet();
+  camState.shots.forEach((s) => URL.revokeObjectURL(s.url));
+  camState.shots = [];
+  renderCaptured();
+  els.camFallback.classList.add('hidden');
+  showView('camera');
+  await startCamera();
+}
+
+function showCameraFallback(message) {
+  els.camFallbackText.textContent = message;
+  els.camFallback.classList.remove('hidden');
+  stopCamera();
+}
+
+function cameraErrorMessage(err) {
+  const name = err && err.name;
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'Bạn chưa cho phép dùng camera. Hãy bật quyền camera cho trang này rồi thử lại, hoặc chụp bằng ứng dụng camera của máy.';
+  }
+  if (name === 'TimeoutError') {
+    return 'Camera không phản hồi. Hãy kiểm tra quyền camera của trình duyệt rồi thử lại, hoặc chụp bằng ứng dụng camera của máy.';
+  }
+  return 'Không tìm thấy camera khả dụng. Bạn có thể chụp bằng ứng dụng camera của máy hoặc chọn ảnh có sẵn.';
+}
+
+async function startCamera() {
+  camState.torchOn = false;
+  camState.torchSupported = false;
+  els.camTorch.classList.add('hidden');
+  els.camTorch.classList.remove('on');
+  if (camState.watchdog) { clearTimeout(camState.watchdog); camState.watchdog = null; }
+  const token = ++camState.startToken;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showCameraFallback('Trình duyệt hoặc địa chỉ này không cho phép mở camera trực tiếp (cần HTTPS hoặc localhost). Bạn vẫn có thể chụp bằng ứng dụng camera của máy hoặc chọn ảnh có sẵn.');
+    return;
+  }
+  let stream = null;
+  try {
+    // Một số trình duyệt "treo" lời gọi getUserMedia (không báo lỗi, không mở camera) → chờ tối đa 12 giây.
+    stream = await Promise.race([
+      navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false,
+      }),
+      new Promise((_, reject) => {
+        setTimeout(() => {
+          const err = new Error('Camera timeout');
+          err.name = 'TimeoutError';
+          reject(err);
+        }, 12000);
+      }),
+    ]);
+  } catch (err) {
+    if (token !== camState.startToken) return;
+    showCameraFallback(cameraErrorMessage(err));
+    return;
+  }
+  if (token !== camState.startToken || state.view !== 'camera') {
+    stream.getTracks().forEach((t) => { try { t.stop(); } catch (e) { /* ignore */ } });
+    return;
+  }
+  camState.stream = stream;
+  els.camVideo.srcObject = stream;
+  try { await els.camVideo.play(); } catch (e) { /* một số trình duyệt cần người dùng chạm lần đầu */ }
+  const track = stream.getVideoTracks()[0];
+  let caps = null;
+  try { caps = track && track.getCapabilities ? track.getCapabilities() : null; } catch (e) { caps = null; }
+  if (caps && caps.torch) {
+    camState.torchSupported = true;
+    els.camTorch.classList.remove('hidden');
+  }
+  // Nếu có luồng camera nhưng không hiển thị được hình ảnh (trình duyệt chặn/không có thiết bị thật) → gợi ý cách khác.
+  camState.watchdog = setTimeout(() => {
+    camState.watchdog = null;
+    if (state.view !== 'camera' || camState.stream !== stream) return;
+    if (!els.camVideo.videoWidth) {
+      showCameraFallback('Không hiển thị được hình ảnh từ camera trên trình duyệt này. Bạn vẫn có thể dùng camera của máy hoặc chọn ảnh có sẵn.');
+    }
+  }, 3500);
+}
+
+function stopCamera() {
+  camState.startToken += 1;
+  if (camState.watchdog) { clearTimeout(camState.watchdog); camState.watchdog = null; }
+  if (camState.stream) {
+    camState.stream.getTracks().forEach((t) => { try { t.stop(); } catch (e) { /* ignore */ } });
+    camState.stream = null;
+  }
+  try { els.camVideo.pause(); } catch (e) { /* ignore */ }
+  if (els.camVideo.srcObject) els.camVideo.srcObject = null;
+  camState.torchOn = false;
+  if (els.camTorch) els.camTorch.classList.remove('on');
+}
+
+function clearShots() {
+  camState.shots.forEach((s) => URL.revokeObjectURL(s.url));
+  camState.shots = [];
+  renderCaptured();
+}
+
+function closeCamera() {
+  stopCamera();
+  clearShots();
+  if (state.scanTarget === 'current' && state.doc) showView('editor');
+  else showView('home');
+}
+
+function renderCaptured() {
+  const shots = camState.shots;
+  els.camCount.textContent = shots.length ? String(shots.length) : '';
+  els.camCount.classList.toggle('hidden', !shots.length);
+  els.camDone.disabled = shots.length === 0;
+  els.camDone.textContent = shots.length ? `Xong (${shots.length})` : 'Xong';
+  els.camCaptured.innerHTML = '';
+  shots.forEach((shot, i) => {
+    const item = document.createElement('div');
+    item.className = 'cam-shot';
+    item.innerHTML = `<img src="${shot.url}" alt="Trang ${i + 1}"><span class="cam-shot-num">${i + 1}</span><button type="button" class="cam-shot-del" aria-label="Xoá ảnh vừa chụp">×</button>`;
+    item.querySelector('.cam-shot-del').addEventListener('click', () => {
+      URL.revokeObjectURL(shot.url);
+      camState.shots.splice(i, 1);
+      renderCaptured();
+    });
+    els.camCaptured.appendChild(item);
+  });
+}
+
+function captureFrame() {
+  if (state.view !== 'camera' || camState.busy) return;
+  const video = els.camVideo;
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || !vh) {
+    toast('Camera đang khởi động, thử lại sau 1 giây', 'info', 1800);
+    return;
+  }
+  camState.busy = true;
+  const maxSide = 2600;
+  const scale = Math.min(1, maxSide / Math.max(vw, vh));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(vw * scale);
+  canvas.height = Math.round(vh * scale);
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  canvas.toBlob((blob) => {
+    camState.busy = false;
+    if (!blob) {
+      toast('Không chụp được ảnh, thử lại', 'error');
+      return;
+    }
+    camState.shots.push({ blob, url: URL.createObjectURL(blob) });
+    renderCaptured();
+    els.camShutter.classList.remove('flash');
+    void els.camShutter.offsetWidth;
+    els.camShutter.classList.add('flash');
+    if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) { /* ignore */ } }
+    els.camCaptured.scrollTo({ left: els.camCaptured.scrollWidth, behavior: 'smooth' });
+  }, 'image/jpeg', 0.92);
+}
+
+async function finishCapture() {
+  if (!camState.shots.length || camState.busy) return;
+  const shots = camState.shots.slice();
+  camState.shots = [];
+  const files = shots.map((s, i) => new File([s.blob], `scan-${String(i + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' }));
+  shots.forEach((s) => URL.revokeObjectURL(s.url));
+  renderCaptured();
+  const target = state.scanTarget;
+  stopCamera();
+  if (target === 'current' && state.doc) {
+    showView('editor');
+    await handleFiles(files);
+  } else {
+    await startNewDocWithFiles(files);
+  }
+}
+
+async function toggleTorch() {
+  if (!camState.stream) return;
+  const track = camState.stream.getVideoTracks()[0];
+  if (!track) return;
+  const next = !camState.torchOn;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: next }] });
+    camState.torchOn = next;
+    els.camTorch.classList.toggle('on', next);
+  } catch (e) {
+    toast('Thiết bị này không hỗ trợ bật đèn khi quay video', 'info');
+  }
+}
+
+/* ============================== FILES → TÀI LIỆU ============================== */
+async function startNewDocWithFiles(files) {
+  closeSheet();
+  if (!files || !files.length) return;
+  showView('home');
+  try {
+    const doc = await api('/api/documents', { method: 'POST', json: {} });
+    await openEditor(doc.id);
+    if (state.doc && state.doc.id === doc.id) await handleFiles(files);
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+async function handleFiles(fileList) {
+  closeSheet();
+  const files = Array.from(fileList || []).filter(Boolean);
+  if (!files.length || !state.doc) return;
+  const docId = state.doc.id;
+  const added = [];
+  const errors = [];
+  for (let i = 0; i < files.length; i++) {
+    showBusy(files.length > 1 ? `Đang xử lý ảnh ${i + 1}/${files.length}…` : 'Đang phát hiện góc & làm sạch ảnh…');
+    try {
+      const fd = new FormData();
+      fd.append('file', files[i], files[i].name || 'image.jpg');
+      const page = await api(`/api/documents/${encodeURIComponent(docId)}/pages`, { method: 'POST', body: fd });
+      if (state.doc && state.doc.id === docId) {
+        state.doc.pages.push(page);
+        added.push(page);
+      }
+    } catch (e) {
+      errors.push(`${files[i].name || 'ảnh'}: ${e.message}`);
+    } finally {
+      hideBusy();
+    }
+  }
+  if (!state.doc || state.doc.id !== docId) return;
+  if (added.length) {
+    state.doc.pages.sort((a, b) => a.position - b.position);
+    const last = added[added.length - 1];
+    state.activePageId = last.id;
+    if (added.length === 1) {
+      state.mode = 'edit';
+      state.editCorners = cloneCorners(last.corners);
+      state.editFilter = null;
+    } else {
+      state.mode = 'view';
+      state.editCorners = null;
+      state.editFilter = null;
+    }
+    renderAll();
+    await renderStage();
+    if (added.length === 1) toast('Đã thêm trang. Kéo 4 góc nếu cần rồi bấm Áp dụng.', 'info', 4200);
+    else toast(`Đã thêm ${added.length} trang`, 'success');
+  }
+  if (errors.length) toast(errors[0], 'error', 5200);
+}
+
+function resetScanStates() {
+  state.scanTarget = 'new';
+}
+
+async function onNativeCameraPicked(files) {
+  const target = state.scanTarget;
+  if (!files.length) {
+    if (state.view === 'camera') closeCamera();
+    resetScanStates();
+    return;
+  }
+  stopCamera();
+  clearShots();
+  if (target === 'current' && state.doc) {
+    showView('editor');
+    await handleFiles(files);
+  } else {
+    showView('home');
+    await startNewDocWithFiles(files);
+  }
+  resetScanStates();
+}
+
+async function onGalleryPicked(files) {
+  const target = state.scanTarget;
+  if (!files.length) {
+    if (state.view === 'camera') closeCamera();
+    resetScanStates();
+    return;
+  }
+  stopCamera();
+  clearShots();
+  if (target === 'current' && state.doc) {
+    showView('editor');
+    await handleFiles(files);
+  } else {
+    showView('home');
+    await startNewDocWithFiles(files);
+  }
+  resetScanStates();
+}
+
+/* ============================== GHÉP CCCD / CMND ============================== */
+function openIdSheet(target) {
+  closeSheet();
+  idState.target = target;
+  idState.front = null;
+  idState.back = null;
+  if (idState.frontUrl) URL.revokeObjectURL(idState.frontUrl);
+  if (idState.backUrl) URL.revokeObjectURL(idState.backUrl);
+  idState.frontUrl = null;
+  idState.backUrl = null;
+  if (els.idFrontInput) els.idFrontInput.value = '';
+  if (els.idBackInput) els.idBackInput.value = '';
+  updateIdSlot('front');
+  updateIdSlot('back');
+  els.idcardSheet.classList.remove('hidden');
+}
+
+function updateIdSlot(side) {
+  const file = side === 'front' ? idState.front : idState.back;
+  const img = side === 'front' ? els.idFrontPreview : els.idBackPreview;
+  const slot = side === 'front' ? els.idSlotFront : els.idSlotBack;
+  if (file) {
+    img.src = side === 'front' ? idState.frontUrl : idState.backUrl;
+    img.classList.remove('hidden');
+    slot.classList.add('has-image');
+  } else {
+    img.removeAttribute('src');
+    img.classList.add('hidden');
+    slot.classList.remove('has-image');
+  }
+  els.idcardSubmit.disabled = !(idState.front && idState.back);
+}
+
+function onIdFilePicked(side, file) {
+  if (!file) return;
+  if (side === 'front') {
+    if (idState.frontUrl) URL.revokeObjectURL(idState.frontUrl);
+    idState.front = file;
+    idState.frontUrl = URL.createObjectURL(file);
+  } else {
+    if (idState.backUrl) URL.revokeObjectURL(idState.backUrl);
+    idState.back = file;
+    idState.backUrl = URL.createObjectURL(file);
+  }
+  updateIdSlot(side);
+}
+
+async function composeIdCard() {
+  if (!idState.front || !idState.back) return;
+  const target = idState.target;
+  const front = idState.front;
+  const back = idState.back;
+  let createdDocId = null;
+  showBusy('Đang ghép 2 mặt giấy tờ…');
+  try {
+    let docId;
+    if (target === 'current' && state.doc) {
+      docId = state.doc.id;
+    } else {
+      const doc = await api('/api/documents', { method: 'POST', json: {} });
+      docId = doc.id;
+      createdDocId = docId;
+    }
+    const fd = new FormData();
+    fd.append('front', front, front.name || 'mat-truoc.jpg');
+    fd.append('back', back, back.name || 'mat-sau.jpg');
+    fd.append('filter', 'magic_color');
+    const page = await api(`/api/documents/${encodeURIComponent(docId)}/id-card`, { method: 'POST', body: fd });
+    createdDocId = null;
+    closeIdSheet();
+    if (!state.doc || state.doc.id !== docId) {
+      await openEditor(docId);
+    }
+    if (state.doc && state.doc.id === docId) {
+      const detail = await api(`/api/documents/${encodeURIComponent(docId)}`);
+      state.doc = detail;
+      state.activePageId = page.id;
+      state.mode = 'view';
+      state.editCorners = null;
+      state.editFilter = null;
+      renderAll();
+      await renderStage();
+    }
+    toast('Đã ghép 2 mặt thành trang A4', 'success');
+  } catch (e) {
+    if (createdDocId) {
+      try { await api(`/api/documents/${encodeURIComponent(createdDocId)}`, { method: 'DELETE' }); } catch (err) { /* ignore */ }
+    }
+    toast(e.message, 'error', 5200);
+  } finally {
+    hideBusy();
   }
 }
 
@@ -291,6 +777,7 @@ function replacePage(updated) {
 }
 
 async function openEditor(docId) {
+  stopCamera();
   showView('editor');
   showBusy('Đang mở tài liệu…');
   try {
@@ -319,6 +806,8 @@ async function openEditor(docId) {
 async function goHome() {
   if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
   await saveTitle();
+  closeSheet();
+  closeOcrSheet();
   state.doc = null;
   state.activePageId = null;
   state.mode = 'view';
@@ -372,17 +861,35 @@ function renderFilters() {
   const selected = state.mode === 'edit'
     ? (state.editFilter || (page ? page.filter : null))
     : (page ? page.filter : null);
+  const previewSrc = page ? page.original_url : null;
   els.filters.innerHTML = '';
   for (const f of FILTERS) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'chip' + (f.id === selected ? ' active' : '');
-    b.textContent = f.label;
-    b.disabled = !page;
+    b.className = 'filter-item' + (f.id === selected ? ' active' : '');
     b.dataset.filter = f.id;
+    b.disabled = !page;
+    b.title = f.label;
+    const thumb = document.createElement('span');
+    thumb.className = 'filter-thumb';
+    if (previewSrc) {
+      const img = document.createElement('img');
+      img.src = previewSrc;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.draggable = false;
+      img.style.filter = f.css || 'none';
+      thumb.appendChild(img);
+    }
+    const label = document.createElement('span');
+    label.className = 'filter-label';
+    label.textContent = f.label;
+    b.append(thumb, label);
     b.addEventListener('click', () => onFilterClick(f.id));
     els.filters.appendChild(b);
   }
+  const activeEl = els.filters.querySelector('.filter-item.active');
+  if (activeEl) activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
 }
 
 function renderToolbar() {
@@ -400,36 +907,50 @@ function renderToolbar() {
   els.btnRotateLeft.disabled = !has;
   els.btnRotateRight.disabled = !has;
   els.btnDeletePage.disabled = !has;
+  els.btnOcr.disabled = !has;
   els.btnMoveLeft.disabled = !has || idx <= 0;
   els.btnMoveRight.disabled = !has || idx >= pages.length - 1;
+  els.btnApplyAll.disabled = !has || pages.length < 2;
   els.btnExport.disabled = pages.length === 0;
+  els.btnEmptyAdd.disabled = edit;
 }
 
 function renderPages() {
-  const pages = state.doc ? state.doc.pages : [];
+  if (!state.doc) {
+    els.pagesStrip.innerHTML = '';
+    return;
+  }
+  const pages = state.doc.pages;
   els.pagesStrip.innerHTML = '';
+  els.pagesStrip.classList.remove('reordering');
   pages.forEach((p, i) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'thumb' + (p.id === state.activePageId ? ' active' : '');
     b.dataset.pageId = p.id;
-    b.title = `Trang ${i + 1}`;
-    b.innerHTML = `<img src="${escapeHtml(p.processed_url)}" alt="Trang ${i + 1}" loading="lazy"><span class="num">${i + 1}</span>`;
-    b.addEventListener('click', () => selectPage(p.id));
+    b.title = `Trang ${i + 1} — giữ & kéo để đổi thứ tự`;
+    b.innerHTML = `<img src="${escapeHtml(p.processed_url)}" alt="Trang ${i + 1}" loading="lazy" draggable="false"><span class="num">${i + 1}</span>${p.has_text ? '<span class="thumb-ocr">OCR</span>' : ''}`;
+    b.addEventListener('click', () => {
+      if (suppressThumbClick) return;
+      selectPage(p.id);
+    });
+    b.addEventListener('pointerdown', (e) => onThumbPointerDown(e, p.id));
+    b.addEventListener('dragstart', (e) => e.preventDefault());
     els.pagesStrip.appendChild(b);
   });
   const add = document.createElement('button');
   add.type = 'button';
   add.className = 'thumb add';
   add.innerHTML = '<span class="plus">＋</span><span>Thêm trang</span>';
-  add.addEventListener('click', openSheet);
+  add.addEventListener('click', () => { if (!suppressThumbClick) openSheet(); });
   els.pagesStrip.appendChild(add);
   const activeEl = els.pagesStrip.querySelector('.thumb.active');
-  if (activeEl) activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  if (activeEl && !reorder.drag) activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
 }
 
 async function selectPage(id) {
   if (!state.doc || id === state.activePageId || state.busyDepth > 0) return;
+  if (state.view !== 'editor') return;
   state.activePageId = id;
   state.mode = 'view';
   state.editCorners = null;
@@ -482,6 +1003,40 @@ async function commitProcess({ corners = null, filter = null }) {
   }
 }
 
+async function applyFilterToAll() {
+  const page = activePage();
+  if (!page || !state.doc || state.busyDepth > 0 || state.mode === 'edit') return;
+  const pages = state.doc.pages;
+  if (pages.length < 2) return;
+  const filterId = page.filter;
+  const meta = FILTERS.find((x) => x.id === filterId);
+  const label = meta ? meta.label : filterId;
+  const ok = await confirmDialog({
+    title: `Áp dụng “${label}” cho tất cả trang?`,
+    message: `Cả ${pages.length} trang sẽ được xử lý lại với bộ lọc này (giữ nguyên góc cắt từng trang). Trang nhiều có thể mất vài giây.`,
+    okLabel: 'Áp dụng cho tất cả',
+    danger: false,
+  });
+  if (!ok) return;
+  const docId = state.doc.id;
+  showBusy(`Đang áp dụng cho ${pages.length} trang…`);
+  try {
+    const detail = await api(`/api/documents/${encodeURIComponent(docId)}/process-all`, { method: 'POST', json: { filter: filterId } });
+    if (!state.doc || state.doc.id !== docId) return;
+    state.doc = detail;
+    if (!state.doc.pages.some((p) => p.id === state.activePageId)) {
+      state.activePageId = state.doc.pages[0] ? state.doc.pages[0].id : null;
+    }
+    renderAll();
+    await renderStage();
+    toast(`Đã áp dụng “${label}” cho ${pages.length} trang`, 'success');
+  } catch (e) {
+    toast(e.message, 'error', 5200);
+  } finally {
+    hideBusy();
+  }
+}
+
 function enterEditMode() {
   const page = activePage();
   if (!page || state.busyDepth > 0) return;
@@ -491,6 +1046,7 @@ function enterEditMode() {
   state.drag = null;
   renderFilters();
   renderToolbar();
+  renderPages();
   updateEmptyState();
   renderStage();
 }
@@ -503,6 +1059,7 @@ function cancelEditMode() {
   state.drag = null;
   renderFilters();
   renderToolbar();
+  renderPages();
   updateEmptyState();
   renderStage();
 }
@@ -597,61 +1154,345 @@ async function deleteActivePage() {
   }
 }
 
-/* ---------------------------- Upload ảnh ---------------------------- */
-async function handleFiles(fileList) {
-  closeSheet();
-  const files = Array.from(fileList || []).filter(Boolean);
-  if (!files.length || !state.doc) return;
-  const docId = state.doc.id;
-  const added = [];
-  const errors = [];
-  for (let i = 0; i < files.length; i++) {
-    showBusy(files.length > 1 ? `Đang xử lý ảnh ${i + 1}/${files.length}…` : 'Đang phát hiện góc & làm sạch ảnh…');
-    try {
-      const fd = new FormData();
-      fd.append('file', files[i], files[i].name || 'image.jpg');
-      const page = await api(`/api/documents/${encodeURIComponent(docId)}/pages`, { method: 'POST', body: fd });
-      if (state.doc && state.doc.id === docId) {
-        state.doc.pages.push(page);
-        added.push(page);
-      }
-    } catch (e) {
-      errors.push(`${files[i].name || 'ảnh'}: ${e.message}`);
-    } finally {
-      hideBusy();
+/* ---------------------------- Kéo-thả đổi thứ tự trang ---------------------------- */
+function onThumbPointerDown(e, pageId) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (state.busyDepth > 0 || state.mode === 'edit') return;
+  const el = e.currentTarget;
+  if (!el) return;
+  clearTimeout(reorder.timer);
+  reorder.cand = {
+    el,
+    pageId,
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    touch: e.pointerType !== 'mouse',
+    startIndex: state.doc ? state.doc.pages.findIndex((p) => p.id === pageId) : -1,
+  };
+  if (e.pointerType !== 'mouse') {
+    reorder.timer = setTimeout(() => {
+      if (reorder.cand) beginThumbDrag();
+    }, 320);
+  }
+}
+
+function beginThumbDrag() {
+  const cand = reorder.cand;
+  if (!cand || reorder.drag) return;
+  clearTimeout(reorder.timer);
+  reorder.drag = { ...cand };
+  cand.el.classList.add('dragging');
+  els.pagesStrip.classList.add('reordering');
+  try { cand.el.setPointerCapture(cand.pointerId); } catch (err) { /* ignore */ }
+  if (navigator.vibrate) { try { navigator.vibrate(10); } catch (err) { /* ignore */ } }
+}
+
+function cancelThumbDrag() {
+  clearTimeout(reorder.timer);
+  reorder.cand = null;
+}
+
+function onThumbPointerMove(e) {
+  const cand = reorder.cand;
+  if (!cand || e.pointerId !== cand.pointerId) return;
+  if (!reorder.drag) {
+    const dx = e.clientX - cand.startX;
+    const dy = e.clientY - cand.startY;
+    if (cand.touch) {
+      // Vuốt ngang → nhường cho dải trang tự cuộn; giữ lâu hoặc kéo dọc nhẹ mới bắt đầu đổi thứ tự.
+      if (Math.abs(dx) > 10 && Math.abs(dx) >= Math.abs(dy)) { cancelThumbDrag(); return; }
+      if (Math.abs(dy) > 16) beginThumbDrag();
+    } else if (Math.hypot(dx, dy) > 6) {
+      beginThumbDrag();
+    }
+    if (!reorder.drag) return;
+  }
+  e.preventDefault();
+  const drag = reorder.drag;
+  const el = drag.el;
+  const stripRect = els.pagesStrip.getBoundingClientRect();
+  const thumbs = Array.from(els.pagesStrip.querySelectorAll('.thumb[data-page-id]')).filter((t) => t !== el);
+  const pointerX = e.clientX;
+  let placed = false;
+  for (const t of thumbs) {
+    const r = t.getBoundingClientRect();
+    if (pointerX < r.left + r.width / 2) {
+      if (el.nextElementSibling !== t) els.pagesStrip.insertBefore(el, t);
+      placed = true;
+      break;
     }
   }
-  if (!state.doc || state.doc.id !== docId) return;
-  if (added.length) {
-    state.doc.pages.sort((a, b) => a.position - b.position);
-    const last = added[added.length - 1];
-    state.activePageId = last.id;
-    if (added.length === 1) {
-      state.mode = 'edit';
-      state.editCorners = cloneCorners(last.corners);
-      state.editFilter = null;
-    } else {
-      state.mode = 'view';
-      state.editCorners = null;
-      state.editFilter = null;
+  if (!placed) {
+    const addBtn = els.pagesStrip.querySelector('.thumb.add');
+    if (addBtn) {
+      if (el.nextElementSibling !== addBtn) els.pagesStrip.insertBefore(el, addBtn);
+    } else if (els.pagesStrip.lastElementChild !== el) {
+      els.pagesStrip.appendChild(el);
+    }
+  }
+  if (pointerX - stripRect.left < 36) els.pagesStrip.scrollLeft -= 12;
+  else if (stripRect.right - pointerX < 36) els.pagesStrip.scrollLeft += 12;
+}
+
+async function onThumbPointerUp(e) {
+  const cand = reorder.cand;
+  if (!cand || e.pointerId !== cand.pointerId) return;
+  clearTimeout(reorder.timer);
+  const drag = reorder.drag;
+  reorder.cand = null;
+  reorder.drag = null;
+  if (!drag) return;
+  const el = drag.el;
+  el.classList.remove('dragging');
+  els.pagesStrip.classList.remove('reordering');
+  try { el.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  const order = Array.from(els.pagesStrip.querySelectorAll('.thumb[data-page-id]')).map((t) => t.dataset.pageId);
+  const newIndex = order.indexOf(drag.pageId);
+  suppressThumbClick = true;
+  setTimeout(() => { suppressThumbClick = false; }, 260);
+  if (!state.doc || newIndex < 0 || newIndex === drag.startIndex) return;
+  const map = new Map(state.doc.pages.map((p) => [p.id, p]));
+  state.doc.pages = order.map((id, i) => {
+    const p = map.get(id);
+    if (p) p.position = i;
+    return p;
+  }).filter(Boolean);
+  renderPages();
+  renderToolbar();
+  try {
+    const data = await api(`/api/pages/${encodeURIComponent(drag.pageId)}/reorder`, { method: 'POST', json: { position: newIndex } });
+    if (state.doc && Array.isArray(data.pages)) state.doc.pages = data.pages;
+    renderPages();
+    renderToolbar();
+  } catch (err) {
+    toast(err.message, 'error');
+    if (state.doc) {
+      try {
+        const detail = await api(`/api/documents/${encodeURIComponent(state.doc.id)}`);
+        state.doc = detail;
+      } catch (e2) { /* ignore */ }
     }
     renderAll();
     await renderStage();
-    if (added.length === 1) toast('Đã thêm trang. Kéo 4 góc nếu cần rồi bấm Áp dụng.', 'info', 4200);
-    else toast(`Đã thêm ${added.length} trang`, 'success');
   }
-  if (errors.length) toast(errors[0], 'error', 5200);
 }
 
-/* ---------------------------- Xuất PDF ---------------------------- */
-async function exportPdf(docId, title) {
-  const inEditor = state.view === 'editor';
-  if (inEditor) showBusy('Đang tạo PDF…');
-  else toast('Đang tạo PDF…', 'info', 1800);
+/* ============================== OCR ============================== */
+async function fetchOcrStatus(force = false) {
+  if (ocrState.status && !force) return ocrState.status;
   try {
-    const res = await fetch(`/api/documents/${encodeURIComponent(docId)}/export.pdf`);
+    ocrState.status = await api('/api/ocr/status');
+  } catch (e) {
+    ocrState.status = { available: false, message: e.message, active: '', languages: [] };
+  }
+  return ocrState.status;
+}
+
+function setOcrStatus(text, kind = '') {
+  els.ocrStatus.textContent = text || '';
+  els.ocrStatus.className = 'ocr-status' + (kind ? ' ' + kind : '') + (text ? '' : ' hidden');
+}
+
+function showOcrText(text) {
+  ocrState.text = text || '';
+  els.ocrText.textContent = text || 'Chưa có văn bản. Bấm “Nhận dạng lại trang” để trích xuất chữ từ trang này.';
+  els.ocrCopy.disabled = !text;
+}
+
+async function openOcrSheet() {
+  const page = activePage();
+  if (!page || state.busyDepth > 0 || state.mode === 'edit') return;
+  ocrState.pageId = page.id;
+  ocrState.text = '';
+  const idx = state.doc.pages.findIndex((p) => p.id === page.id) + 1;
+  els.ocrTitle.textContent = `Văn bản OCR — Trang ${idx}`;
+  showOcrText('');
+  els.ocrSheet.classList.remove('hidden');
+  setOcrStatus('Đang tải văn bản…');
+  try {
+    const data = await api(`/api/pages/${encodeURIComponent(page.id)}/text`);
+    if (ocrState.pageId !== page.id) return;
+    if (data.has_text) {
+      showOcrText(data.text);
+      setOcrStatus(`Đã nhận dạng • ${data.text.length} ký tự`, 'ok');
+      return;
+    }
+    const st = await fetchOcrStatus();
+    if (ocrState.pageId !== page.id) return;
+    if (!st.available) {
+      showOcrText('');
+      setOcrStatus(st.message, 'warn');
+      return;
+    }
+    await recognizeCurrentPage(false);
+  } catch (e) {
+    if (ocrState.pageId === page.id) setOcrStatus(e.message, 'warn');
+  }
+}
+
+async function recognizeCurrentPage(force = true) {
+  const page = activePage();
+  if (!page || ocrState.busy) return;
+  const st = await fetchOcrStatus(force);
+  if (!st.available) {
+    setOcrStatus(st.message, 'warn');
+    return;
+  }
+  ocrState.busy = true;
+  setOcrStatus('Đang nhận dạng chữ…');
+  showBusy('Đang nhận dạng chữ trên trang…');
+  try {
+    const data = await api(`/api/pages/${encodeURIComponent(page.id)}/ocr?force=${force ? 'true' : 'false'}`, { method: 'POST' });
+    replacePage(data.page);
+    renderPages();
+    if (ocrState.pageId === page.id) {
+      showOcrText(data.text);
+      setOcrStatus(data.has_text ? `Đã nhận dạng • ${data.text.length} ký tự` : 'Không tìm thấy chữ trên trang này', data.has_text ? 'ok' : 'warn');
+    }
+    if (data.has_text) toast('Đã nhận dạng chữ', 'success');
+    else toast('Không tìm thấy chữ trên trang này', 'info');
+  } catch (e) {
+    setOcrStatus(e.message, 'warn');
+    toast(e.message, 'error', 5200);
+  } finally {
+    ocrState.busy = false;
+    hideBusy();
+  }
+}
+
+async function recognizeAllPages() {
+  if (!state.doc || ocrState.busy) return;
+  const st = await fetchOcrStatus();
+  if (!st.available) {
+    setOcrStatus(st.message, 'warn');
+    return;
+  }
+  const total = state.doc.pages.length;
+  if (!total) return;
+  const docId = state.doc.id;
+  const ok = await confirmDialog({
+    title: 'Nhận dạng chữ tất cả trang?',
+    message: `ViScan sẽ trích xuất văn bản từ ${total} trang (bỏ qua trang đã có chữ). Trang nhiều chữ có thể mất vài giây đến vài chục giây.`,
+    okLabel: 'Bắt đầu',
+    danger: false,
+  });
+  if (!ok) return;
+  ocrState.busy = true;
+  setOcrStatus(`Đang nhận dạng cho ${total} trang…`);
+  showBusy('Đang nhận dạng chữ cho tất cả trang…');
+  try {
+    const res = await api(`/api/documents/${encodeURIComponent(docId)}/ocr`, { method: 'POST' });
+    if (!state.doc || state.doc.id !== docId) return;
+    if (res.document) state.doc = res.document;
+    if (!state.doc.pages.some((p) => p.id === state.activePageId)) {
+      state.activePageId = state.doc.pages[0] ? state.doc.pages[0].id : null;
+    }
+    renderAll();
+    await renderStage();
+    if (ocrState.pageId) {
+      try {
+        const data = await api(`/api/pages/${encodeURIComponent(ocrState.pageId)}/text`);
+        if (ocrState.pageId && data) showOcrText(data.text);
+      } catch (e) { /* ignore */ }
+    }
+    const parts = [];
+    if (res.recognized) parts.push(`${res.recognized} trang mới`);
+    if (res.skipped) parts.push(`${res.skipped} trang đã có chữ`);
+    if (res.failed) parts.push(`${res.failed} trang lỗi`);
+    setOcrStatus(`Hoàn tất: ${parts.join(', ') || 'không có thay đổi'}`, res.failed ? 'warn' : 'ok');
+    if (res.error) toast(res.error, 'error', 5200);
+    else toast('Đã nhận dạng chữ xong', 'success');
+  } catch (e) {
+    setOcrStatus(e.message, 'warn');
+    toast(e.message, 'error', 5200);
+  } finally {
+    ocrState.busy = false;
+    hideBusy();
+  }
+}
+
+async function copyOcrText() {
+  const text = ocrState.text || '';
+  if (!text) {
+    toast('Chưa có văn bản để sao chép', 'info');
+    return;
+  }
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    toast('Đã sao chép văn bản', 'success');
+  } catch (e) {
+    toast('Không sao chép được. Hãy chọn văn bản trong khung rồi copy thủ công.', 'error');
+  }
+}
+
+/* ============================== XUẤT TÀI LIỆU ============================== */
+function openExportSheet(docId, title) {
+  exportState.docId = docId;
+  exportState.title = title || 'Tài liệu';
+  exportState.quality = 'high';
+  els.exportTitle.textContent = 'Xuất tài liệu';
+  els.exportSubtitle.textContent = `“${exportState.title}”`;
+  els.exportPassword.value = '';
+  els.exportWatermark.value = '';
+  els.exportSearchable.checked = true;
+  els.exportSheet.querySelectorAll('.seg').forEach((b) => b.classList.toggle('active', b.dataset.quality === 'high'));
+  els.exportSheet.classList.remove('hidden');
+}
+
+async function runExport(kind) {
+  if (exportState.running || !exportState.docId) return;
+  const { docId, title, quality } = exportState;
+  const safe = safeFileName(title);
+  let url = '';
+  let filename = '';
+  let label = '';
+  if (kind === 'pdf') {
+    const password = els.exportPassword.value.trim();
+    const watermark = els.exportWatermark.value.trim();
+    if (password && (password.length < 4 || password.length > 64)) {
+      toast('Mật khẩu PDF cần từ 4 đến 64 ký tự', 'error');
+      els.exportPassword.focus();
+      return;
+    }
+    const params = new URLSearchParams({
+      quality,
+      password,
+      watermark,
+      searchable: els.exportSearchable.checked ? '1' : '0',
+    });
+    url = `/api/documents/${encodeURIComponent(docId)}/export.pdf?${params.toString()}`;
+    filename = `${safe}.pdf`;
+    label = 'Đang tạo PDF…';
+  } else if (kind === 'zip') {
+    url = `/api/documents/${encodeURIComponent(docId)}/export.zip`;
+    filename = `${safe}-anh.zip`;
+    label = 'Đang đóng gói ảnh…';
+  } else {
+    url = `/api/documents/${encodeURIComponent(docId)}/export.long.jpg?width=1080`;
+    filename = `${safe}-anh-dai.jpg`;
+    label = 'Đang ghép ảnh dài…';
+  }
+  exportState.running = true;
+  closeExportSheet();
+  const inEditor = state.view === 'editor' && state.doc && state.doc.id === docId;
+  if (inEditor) showBusy(label);
+  else toast(label, 'info', 2200);
+  try {
+    const res = await fetch(url);
     if (!res.ok) {
-      let msg = `Không xuất được PDF (${res.status})`;
+      let msg = `Không xuất được tài liệu (${res.status})`;
       try {
         const d = await res.json();
         if (d && typeof d.detail === 'string') msg = d.detail;
@@ -659,19 +1500,19 @@ async function exportPdf(docId, title) {
       throw new Error(msg);
     }
     const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
+    const objUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url;
-    const safe = String(title || 'tai-lieu').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'tai-lieu';
-    a.download = `${safe}.pdf`;
+    a.href = objUrl;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-    toast('Đã xuất PDF', 'success');
+    setTimeout(() => URL.revokeObjectURL(objUrl), 30000);
+    toast(kind === 'pdf' ? 'Đã xuất PDF' : kind === 'zip' ? 'Đã xuất ảnh ZIP' : 'Đã tạo ảnh dài', 'success');
   } catch (e) {
-    toast(e.message, 'error');
+    toast(e.message, 'error', 5200);
   } finally {
+    exportState.running = false;
     if (inEditor) hideBusy();
   }
 }
@@ -689,7 +1530,7 @@ function getImage(url) {
       img.src = url;
     });
     imageCache.set(url, entry);
-    if (imageCache.size > 48) imageCache.delete(imageCache.keys().next().value);
+    if (imageCache.size > 60) imageCache.delete(imageCache.keys().next().value);
   }
   return entry;
 }
@@ -994,9 +1835,33 @@ function onPointerUp(e) {
 
 /* ============================== EVENTS & INIT ============================== */
 function bindEvents() {
+  // Home
   els.btnNewScan.addEventListener('click', onNewScan);
+  els.btnNewScanMobile.addEventListener('click', onNewScan);
+  els.docsEmptyScan.addEventListener('click', onNewScan);
   els.docsGrid.addEventListener('click', onDocsGridClick);
+  els.searchInput.addEventListener('input', onSearchInput);
+  els.searchClear.addEventListener('click', clearSearch);
+  els.sortSelect.addEventListener('change', () => refreshDocuments());
+  els.qaGallery.addEventListener('click', () => {
+    state.scanTarget = 'new';
+    els.inputGallery.click();
+  });
+  els.qaIdcard.addEventListener('click', () => openIdSheet('new'));
 
+  // Camera
+  els.camClose.addEventListener('click', closeCamera);
+  els.camShutter.addEventListener('click', captureFrame);
+  els.camDone.addEventListener('click', finishCapture);
+  els.camTorch.addEventListener('click', toggleTorch);
+  els.camGallery.addEventListener('click', () => {
+    // Không tắt camera ngay: nếu người dùng bỏ chọn tệp thì camera vẫn chạy tiếp
+    els.inputGallery.click();
+  });
+  els.camFallbackNative.addEventListener('click', () => els.inputCamera.click());
+  els.camFallbackGallery.addEventListener('click', () => els.inputGallery.click());
+
+  // Editor
   els.btnBack.addEventListener('click', goHome);
   els.docTitle.addEventListener('change', saveTitle);
   els.docTitle.addEventListener('keydown', (e) => {
@@ -1008,8 +1873,9 @@ function bindEvents() {
   });
   els.btnExport.addEventListener('click', async () => {
     if (!state.doc || state.busyDepth > 0) return;
+    if (!state.doc.pages.length) return;
     await saveTitle();
-    await exportPdf(state.doc.id, state.doc.title);
+    openExportSheet(state.doc.id, state.doc.title);
   });
 
   els.btnEditCorners.addEventListener('click', enterEditMode);
@@ -1021,6 +1887,8 @@ function bindEvents() {
   els.btnMoveRight.addEventListener('click', () => moveActive('right'));
   els.btnDeletePage.addEventListener('click', deleteActivePage);
   els.btnEmptyAdd.addEventListener('click', openSheet);
+  els.btnApplyAll.addEventListener('click', applyFilterToAll);
+  els.btnOcr.addEventListener('click', openOcrSheet);
 
   // Canvas: kéo góc / di chuyển cả tứ giác
   els.canvas.addEventListener('pointerdown', onPointerDown);
@@ -1028,22 +1896,73 @@ function bindEvents() {
   els.canvas.addEventListener('pointerup', onPointerUp);
   els.canvas.addEventListener('pointercancel', onPointerUp);
 
-  // Sheet chọn nguồn ảnh
-  els.optCamera.addEventListener('click', () => { closeSheet(); els.inputCamera.click(); });
-  els.optGallery.addEventListener('click', () => { closeSheet(); els.inputGallery.click(); });
+  // Kéo-thả đổi thứ tự trang (dùng listener toàn cục để không mất sự kiện khi con trỏ rời thumb)
+  window.addEventListener('pointermove', onThumbPointerMove, { passive: false });
+  window.addEventListener('pointerup', onThumbPointerUp);
+  window.addEventListener('pointercancel', () => { cancelThumbDrag(); if (reorder.drag) { const el = reorder.drag.el; el.classList.remove('dragging'); els.pagesStrip.classList.remove('reordering'); reorder.drag = null; renderPages(); } });
+
+  // Sheet thêm trang
+  els.optCamera.addEventListener('click', () => openScanner('current'));
+  els.optGallery.addEventListener('click', () => {
+    closeSheet();
+    state.scanTarget = 'current';
+    els.inputGallery.click();
+  });
+  els.optIdcard.addEventListener('click', () => openIdSheet('current'));
   els.optCancel.addEventListener('click', closeSheet);
   els.sheet.addEventListener('click', (e) => { if (e.target === els.sheet) closeSheet(); });
+
+  // Ghép CCCD
+  els.idSlotFront.addEventListener('click', () => els.idFrontInput.click());
+  els.idSlotBack.addEventListener('click', () => els.idBackInput.click());
+  els.idFrontInput.addEventListener('change', () => {
+    const f = els.idFrontInput.files && els.idFrontInput.files[0];
+    els.idFrontInput.value = '';
+    onIdFilePicked('front', f);
+  });
+  els.idBackInput.addEventListener('change', () => {
+    const f = els.idBackInput.files && els.idBackInput.files[0];
+    els.idBackInput.value = '';
+    onIdFilePicked('back', f);
+  });
+  els.idcardSubmit.addEventListener('click', composeIdCard);
+  els.idcardCancel.addEventListener('click', closeIdSheet);
+  els.idcardSheet.addEventListener('click', (e) => { if (e.target === els.idcardSheet) closeIdSheet(); });
+
+  // Xuất tài liệu
+  els.exportSheet.addEventListener('click', (e) => {
+    const seg = e.target.closest('.seg');
+    if (seg) {
+      exportState.quality = seg.dataset.quality;
+      els.exportSheet.querySelectorAll('.seg').forEach((b) => b.classList.toggle('active', b === seg));
+      return;
+    }
+    if (e.target === els.exportSheet) closeExportSheet();
+  });
+  els.exportPdfBtn.addEventListener('click', () => runExport('pdf'));
+  els.exportZipBtn.addEventListener('click', () => runExport('zip'));
+  els.exportLongBtn.addEventListener('click', () => runExport('long'));
+  els.exportCancel.addEventListener('click', closeExportSheet);
+  els.exportPassword.addEventListener('keydown', (e) => { if (e.key === 'Enter') runExport('pdf'); });
+  els.exportWatermark.addEventListener('keydown', (e) => { if (e.key === 'Enter') runExport('pdf'); });
+
+  // OCR
+  els.ocrCopy.addEventListener('click', copyOcrText);
+  els.ocrRecognize.addEventListener('click', () => recognizeCurrentPage(true));
+  els.ocrRecognizeAll.addEventListener('click', recognizeAllPages);
+  els.ocrClose.addEventListener('click', closeOcrSheet);
+  els.ocrSheet.addEventListener('click', (e) => { if (e.target === els.ocrSheet) closeOcrSheet(); });
 
   // Input file
   els.inputCamera.addEventListener('change', async () => {
     const files = Array.from(els.inputCamera.files || []);
     els.inputCamera.value = '';
-    await handleFiles(files);
+    await onNativeCameraPicked(files);
   });
   els.inputGallery.addEventListener('change', async () => {
     const files = Array.from(els.inputGallery.files || []);
     els.inputGallery.value = '';
-    await handleFiles(files);
+    await onGalleryPicked(files);
   });
 
   // Modal
@@ -1054,8 +1973,12 @@ function bindEvents() {
   // Phím tắt
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (!els.sheet.classList.contains('hidden')) { closeSheet(); return; }
     if (!els.modal.classList.contains('hidden')) { closeModal(false); return; }
+    if (!els.exportSheet.classList.contains('hidden')) { closeExportSheet(); return; }
+    if (!els.ocrSheet.classList.contains('hidden')) { closeOcrSheet(); return; }
+    if (!els.idcardSheet.classList.contains('hidden')) { closeIdSheet(); return; }
+    if (!els.sheet.classList.contains('hidden')) { closeSheet(); return; }
+    if (state.view === 'camera') { closeCamera(); return; }
     if (state.view === 'editor' && state.mode === 'edit' && state.busyDepth === 0) cancelEditMode();
   });
 

@@ -3,6 +3,8 @@
 - original    : giữ nguyên ảnh gốc (chỉ cắt phối cảnh)
 - magic_color : khử bóng đổ, cân trắng, tăng tương phản + độ bão hoà, làm nét (giống "Magic Color")
 - enhance     : tăng cường nhẹ nhàng, giữ tự nhiên (CLAHE + làm nét)
+- lighten     : làm sáng nền giấy, giữ màu tự nhiên (giống "Lighten" của CamScanner)
+- print       : tương phản + bão hoà mạnh, nét đậm — hợp để in ra giấy
 - grayscale   : ảnh xám đã khử bóng đổ
 - bw          : đen trắng nhị phân (Otsu sau khi khử bóng đổ) — nét chữ sắc
 """
@@ -15,6 +17,8 @@ FILTERS: dict[str, str] = {
     "original": "Gốc",
     "magic_color": "Magic Color",
     "enhance": "Tăng cường",
+    "lighten": "Làm sáng",
+    "print": "In sắc nét",
     "grayscale": "Xám",
     "bw": "Đen trắng",
 }
@@ -118,6 +122,26 @@ def _enhance(bgr: np.ndarray) -> np.ndarray:
     return _to_u8(_unsharp(out, sigma=1.0, amount=0.5))
 
 
+def _lighten(bgr: np.ndarray) -> np.ndarray:
+    """Làm sáng nền giấy, giữ màu tự nhiên (gamma + kéo giãn tương phản nhẹ)."""
+    flat = _flatten_illumination(bgr, 0.9)
+    flat = _white_balance(flat, 0.25)
+    x = np.clip(flat, 0.0, 255.0) / 255.0
+    x = np.power(x, 0.82) * 255.0
+    x = _contrast_stretch(x, 0.8, 99.7)
+    u8 = _saturation(_to_u8(x), 1.08)
+    return _to_u8(_unsharp(u8.astype(np.float32), sigma=1.0, amount=0.35))
+
+
+def _print(bgr: np.ndarray) -> np.ndarray:
+    """Tương phản + bão hoà mạnh, nét đậm, hợp để in ra giấy."""
+    flat = _flatten_illumination(bgr, 1.0)
+    flat = _white_balance(flat, 0.55)
+    flat = _contrast_stretch(flat, 1.2, 98.6)
+    u8 = _saturation(_to_u8(flat), 1.28)
+    return _to_u8(_unsharp(u8.astype(np.float32), sigma=1.2, amount=0.7))
+
+
 def _grayscale(bgr: np.ndarray) -> np.ndarray:
     flat = _flatten_illumination(bgr, 1.0)
     gray = _luminance(flat)
@@ -145,6 +169,8 @@ _IMPL = {
     "original": lambda bgr: bgr.copy(),
     "magic_color": _magic_color,
     "enhance": _enhance,
+    "lighten": _lighten,
+    "print": _print,
     "grayscale": _grayscale,
     "bw": _black_white,
 }
