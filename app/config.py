@@ -20,6 +20,19 @@ MAX_UPLOAD_BYTES = 40 * 1024 * 1024  # 40 MB mỗi ảnh
 MAX_IMAGE_PIXELS = 120_000_000  # chặn ảnh quá khổ (decompression bomb)
 
 
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
+
+
+# Cạnh dài tối đa (px) của ảnh gốc được lưu lại. Ảnh điện thoại 12–48 MP sẽ được thu nhỏ
+# về mức này để xử lý nhanh và không tốn RAM. Đặt VISCAN_MAX_SIDE=0 để giữ nguyên kích thước.
+# Gợi ý: máy yếu / hosting free (Render 512 MB RAM, 0.1 CPU) nên đặt 2000–2400.
+MAX_STORED_SIDE = _env_int("VISCAN_MAX_SIDE", 3200)
+
+
 def ensure_dirs() -> None:
     for folder in (DATA_DIR, ORIGINALS_DIR, PAGES_DIR, EXPORTS_DIR):
         folder.mkdir(parents=True, exist_ok=True)

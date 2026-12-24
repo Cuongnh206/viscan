@@ -1,0 +1,21 @@
+# Render Blueprint cho ViScan.
+# Cách dùng: bấm nút "Deploy to Render" ở README, hoặc trên dashboard.render.com chọn
+# New + → Blueprint → chọn repo này → Apply. Render sẽ tự build Dockerfile và chạy app.
+services:
+  - type: web
+    name: viscan
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PYTHONUTF8
+        value: "1"
+      - key: VISCAN_DATA_DIR
+        value: /data
+      # Gói Free của Render chỉ có 0.1 CPU / 512 MB RAM → thu nhỏ ảnh về cạnh dài 2200 px
+      # để xử lý nhanh và không hết RAM. Tự host / gói trả phí có thể tăng lên 3200 hoặc 0.
+      - key: VISCAN_MAX_SIDE
+        value: "2200"

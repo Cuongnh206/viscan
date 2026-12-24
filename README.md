@@ -10,6 +10,7 @@ Web app scan tài liệu (kiểu CamScanner) viết bằng Python, chạy local 
 | Mọi hệ điều hành | `python -m pip install -r requirements.txt` rồi `python run.py` | cần Python 3.10+ |
 | GitHub Codespaces | **Code → Codespaces → Create codespace on main** | tự cài thư viện, tự chạy server và mở sẵn tab preview cổng 8000 |
 | Docker | `docker build -t viscan .` rồi `docker run -p 8000:8000 -v viscan-data:/data viscan` | dữ liệu lưu trong volume `/data` |
+| Render (công khai) | bấm **Deploy to Render** ở mục 1 bên dưới | có link https cho người khác vào thử; chi tiết và lưu ý ở bên dưới |
 
 **Tính năng hiện có (MVP):**
 
@@ -70,7 +71,24 @@ docker build -t viscan .
 docker run --rm -p 8000:8000 -v viscan-data:/data viscan
 ```
 
-Mở `http://127.0.0.1:8000`. Ảnh/tài liệu được lưu trong volume `viscan-data`. Khi triển khai lên hosting (Render, Railway, VPS...), trỏ health check vào `/api/health`, cổng theo biến môi trường `PORT` của nền tảng (ví dụ `uvicorn app.main:app --host 0.0.0.0 --port $PORT`).
+Mở `http://127.0.0.1:8000`. Ảnh/tài liệu được lưu trong volume `viscan-data`. Container lắng nghe `0.0.0.0:${PORT:-8000}` nên dùng được với mọi nền tảng hosting (Render, Railway, Cloud Run, VPS...). Health check: `/api/health`.
+
+**Chạy công khai để người khác trải nghiệm (Render — miễn phí):**
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Cuongnh206/viscan)
+
+1. Bấm nút **Deploy to Render** ở trên (hoặc vào https://dashboard.render.com → **New +** → **Blueprint**).
+2. Đăng nhập / đăng ký Render bằng tài khoản GitHub (miễn phí, không cần thẻ).
+3. Chọn repo `Cuongnh206/viscan` → Render đọc file `render.yaml` → bấm **Apply** / **Deploy Blueprint**.
+4. Chờ 3–6 phút để Render build Docker image lần đầu. Xong, Render cấp link dạng `https://viscan-xxxx.onrender.com` (hiện ở đầu trang service) — gửi link này cho người khác là dùng được ngay trên điện thoại hoặc máy tính.
+
+Lưu ý về gói **Free** của Render (đã cấu hình sẵn trong `render.yaml`):
+
+- Trang **tự ngủ sau 15 phút** không có người truy cập; khách vào lần đầu sẽ thấy trang chờ ~30–60 giây để "đánh thức" rồi app tự tải.
+- Ổ đĩa là **tạm thời**: tài liệu đã scan sẽ mất khi service ngủ / khởi động lại / deploy mới. Phù hợp để trải nghiệm thử, không dùng lưu trữ lâu dài.
+- Máy free chỉ có **0.1 CPU / 512 MB RAM**: `render.yaml` đặt sẵn `VISCAN_MAX_SIDE=2200` (ảnh được thu nhỏ còn cạnh dài 2200 px) cho vừa RAM; mỗi trang có thể mất vài giây đến ~15 giây. Khi chạy local, ảnh mặc định được giữ tới 3200 px.
+- **Không có đăng nhập**: ai có link đều xem / thêm / xoá chung một thư viện. Chỉ chia sẻ link cho người bạn tin tưởng.
+- Sau này chỉ cần `git push` lên `main` là Render tự deploy lại.
 
 Chạy test:
 
@@ -111,6 +129,7 @@ tests/
 run.py               Trình khởi chạy (python run.py)
 start.bat            Chạy nhanh trên Windows (tự cài thư viện nếu thiếu)
 Dockerfile           Đóng gói chạy bằng Docker
+render.yaml          Cấu hình deploy công khai lên Render (Blueprint, gói Free)
 .devcontainer/       Cấu hình GitHub Codespaces (chạy thử ngay trên GitHub)
 scripts/             Script khởi động server cho Codespaces (codespaces-start.sh)
 .github/workflows/   CI: tự chạy pytest khi push

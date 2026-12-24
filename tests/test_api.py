@@ -209,3 +209,18 @@ def test_upload_png_with_alpha_and_exif(client):
     arr = np.asarray(PILImage.open(io.BytesIO(proc.content)).convert("RGB"))
     assert arr.mean() > 60  # nền trong suốt đã thành trắng, không bị đen
     client.delete(f"/api/documents/{doc_id}")
+
+def test_large_upload_is_downscaled(monkeypatch):
+    """Ảnh quá lớn được thu nhỏ về MAX_STORED_SIDE để tiết kiệm RAM/thời gian khi host yếu."""
+    from app import config, services
+
+    img = np.full((900, 1200, 3), 230, np.uint8)  # 1200x900
+    ok, buf = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    assert ok
+    data = buf.tobytes()
+
+    monkeypatch.setattr(config, 'MAX_STORED_SIDE', 600)
+    assert services._decode_image(data).shape == (450, 600, 3)
+
+    monkeypatch.setattr(config, 'MAX_STORED_SIDE', 0)  # 0 = giữ nguyên kích thước gốc
+    assert services._decode_image(data).shape == (900, 1200, 3)

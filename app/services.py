@@ -77,6 +77,12 @@ def _decode_image(data: bytes) -> np.ndarray:
                 im = bg
             elif im.mode != "RGB":
                 im = im.convert("RGB")
+            # Thu nhỏ ảnh quá lớn để tiết kiệm RAM/thời gian xử lý (toạ độ góc vẫn tính theo ảnh đã lưu)
+            max_side = config.MAX_STORED_SIDE
+            if max_side > 0 and max(im.size) > max_side:
+                ratio = max_side / float(max(im.size))
+                new_size = (max(1, int(round(im.width * ratio))), max(1, int(round(im.height * ratio))))
+                im = im.resize(new_size, Image.Resampling.LANCZOS)
             rgb = np.asarray(im)
             if rgb.ndim != 3 or rgb.shape[0] < 2 or rgb.shape[1] < 2:
                 raise ServiceError("Ảnh quá nhỏ hoặc không hợp lệ.", 400)
