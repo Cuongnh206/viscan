@@ -20,6 +20,7 @@ Web app scan tài liệu (kiểu CamScanner) viết bằng Python, chạy local 
 - **5 bộ lọc làm sạch ảnh**: Gốc, Magic Color (khử bóng đổ + cân trắng + tăng tương phản), Tăng cường, Xám, Đen trắng.
 - **Xoay trái/phải**, **sắp xếp thứ tự trang**, **xóa trang**, đổi tên tài liệu.
 - Quản lý nhiều tài liệu trong thư viện (ảnh thu nhỏ, số trang, thời gian cập nhật).
+- **Mỗi khách một thư viện riêng**: trình duyệt/thiết bị được cấp mã khách ẩn danh bằng cookie; chỉ thấy và thao tác được tài liệu của mình, người khác mở link tài liệu/ảnh của bạn sẽ nhận 404 (chi tiết & lưu ý ở mục Render).
 - **Xuất PDF khổ A4** (tự xoay ngang cho trang ngang), có bookmark từng trang và tiêu đề tài liệu.
 - Dữ liệu lưu ngay trên máy (SQLite + file ảnh trong thư mục `data/`), không cần Internet.
 
@@ -87,7 +88,7 @@ Lưu ý về gói **Free** của Render (đã cấu hình sẵn trong `render.ya
 - Trang **tự ngủ sau 15 phút** không có người truy cập; khách vào lần đầu sẽ thấy trang chờ ~30–60 giây để "đánh thức" rồi app tự tải.
 - Ổ đĩa là **tạm thời**: tài liệu đã scan sẽ mất khi service ngủ / khởi động lại / deploy mới. Phù hợp để trải nghiệm thử, không dùng lưu trữ lâu dài.
 - Máy free chỉ có **0.1 CPU / 512 MB RAM**: `render.yaml` đặt sẵn `VISCAN_MAX_SIDE=2200` (ảnh được thu nhỏ còn cạnh dài 2200 px) cho vừa RAM; mỗi trang có thể mất vài giây đến ~15 giây. Khi chạy local, ảnh mặc định được giữ tới 3200 px.
-- **Không có đăng nhập**: ai có link đều xem / thêm / xoá chung một thư viện. Chỉ chia sẻ link cho người bạn tin tưởng.
+- **Mỗi khách một thư viện riêng (không cần đăng nhập)**: mỗi trình duyệt/thiết bị được cấp một mã khách ẩn danh (cookie `HttpOnly`); tài liệu, ảnh và file media của ai người đó chỉ thấy (người khác truy cập link tài liệu/file của bạn sẽ nhận 404). Không dùng chung dữ liệu giữa các khách. Hệ quả: xoá cookie / đổi trình duyệt / dùng ẩn danh sẽ vào thư viện mới; bản cập nhật này tự nâng cấp DB cũ và giao các tài liệu còn sót (chưa có chủ) cho khách đầu tiên mở app sau khi cập nhật. Muốn đăng nhập thật bằng tài khoản hoặc chia sẻ chung một thư viện thì cần làm thêm.
 - Sau này chỉ cần `git push` lên `main` là Render tự deploy lại.
 
 Chạy test:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -16,6 +17,11 @@ from .services import ServiceError
 
 _MEDIA_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 _MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
+
+# Định danh khách ẩn danh lưu trong cookie HttpOnly — mỗi khách có thư viện tài liệu riêng.
+_VISITOR_COOKIE = "viscan_uid"
+_VISITOR_RE = re.compile(r"^[0-9a-f]{32}$")
+_VISITOR_COOKIE_MAX_AGE = 365 * 24 * 3600
 
 
 @asynccontextmanager
@@ -37,6 +43,46 @@ app.mount("/static", StaticFiles(directory=str(config.STATIC_DIR)), name="static
 @app.exception_handler(ServiceError)
 async def _service_error_handler(_: Request, exc: ServiceError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
+
+
+def _is_personal_path(path: str) -> bool:
+    return path == "/" or path.startswith("/api/") or path.startswith("/media/")
+
+
+@app.middleware("http")
+async def visitor_middleware(request: Request, call_next):
+    """Cấp cookie ẩn danh cho mỗi khách để ai cũng có thư viện tài liệu riêng."""
+    if not _is_personal_path(request.url.path):
+        return await call_next(request)
+
+    uid = request.cookies.get(_VISITOR_COOKIE)
+    is_new = not (uid and _VISITOR_RE.match(uid))
+    if is_new:
+        uid = secrets.token_hex(16)
+        try:
+            # Tài liệu còn sót từ bản cũ (chưa có chủ) được giao cho khách đầu tiên mở app
+            await run_in_threadpool(repo.claim_legacy_documents, uid)
+        except Exception:
+            pass  # DB chưa sẵn sàng (request trước khi lifespan chạy) — bỏ qua
+    request.state.visitor_id = uid
+    response = await call_next(request)
+    if is_new:
+        response.set_cookie(
+            _VISITOR_COOKIE,
+            uid,
+            max_age=_VISITOR_COOKIE_MAX_AGE,
+            httponly=True,
+            samesite="lax",
+            path="/",
+        )
+    return response
+
+
+def _owner(request: Request) -> str:
+    uid = getattr(request.state, "visitor_id", None)
+    if not uid:
+        raise ServiceError("Phiên truy cập không hợp lệ. Hãy tải lại trang.", 400)
+    return uid
 
 
 # ----------------------------- request models -----------------------------
@@ -95,43 +141,45 @@ def list_filters() -> dict:
 
 
 @app.get("/api/documents")
-def get_documents() -> dict:
-    return {"documents": services.list_documents()}
+def get_documents(request: Request) -> dict:
+    return {"documents": services.list_documents(_owner(request))}
 
 
 @app.post("/api/documents", status_code=201)
-def post_document(payload: DocumentCreate | None = None) -> dict:
-    return services.create_document(payload.title if payload else None)
+def post_document(request: Request, payload: DocumentCreate | None = None) -> dict:
+    return services.create_document(_owner(request), payload.title if payload else None)
 
 
 @app.get("/api/documents/{doc_id}")
-def get_document(doc_id: str) -> dict:
-    return services.get_document_detail(doc_id)
+def get_document(doc_id: str, request: Request) -> dict:
+    return services.get_document_detail(doc_id, _owner(request))
 
 
 @app.patch("/api/documents/{doc_id}")
-def patch_document(doc_id: str, payload: DocumentUpdate) -> dict:
-    return services.rename_document(doc_id, payload.title)
+def patch_document(doc_id: str, payload: DocumentUpdate, request: Request) -> dict:
+    return services.rename_document(doc_id, payload.title, _owner(request))
 
 
 @app.delete("/api/documents/{doc_id}")
-def remove_document(doc_id: str) -> dict:
-    services.delete_document(doc_id)
+def remove_document(doc_id: str, request: Request) -> dict:
+    services.delete_document(doc_id, _owner(request))
     return {"ok": True}
 
 
 @app.post("/api/documents/{doc_id}/pages", status_code=201)
-async def upload_page(doc_id: str, file: UploadFile = File(...)) -> dict:
+async def upload_page(doc_id: str, request: Request, file: UploadFile = File(...)) -> dict:
+    owner = _owner(request)
     data = await file.read(config.MAX_UPLOAD_BYTES + 1)
     if len(data) > config.MAX_UPLOAD_BYTES:
         limit_mb = config.MAX_UPLOAD_BYTES // (1024 * 1024)
         raise ServiceError(f"Ảnh quá lớn. Mỗi ảnh tối đa {limit_mb}MB.", 413)
-    return await run_in_threadpool(services.create_page, doc_id, data)
+    return await run_in_threadpool(services.create_page, doc_id, data, owner)
 
 
 @app.get("/api/documents/{doc_id}/export.pdf")
-async def export_document_pdf(doc_id: str) -> FileResponse:
-    path, filename = await run_in_threadpool(services.export_pdf, doc_id)
+async def export_document_pdf(doc_id: str, request: Request) -> FileResponse:
+    owner = _owner(request)
+    path, filename = await run_in_threadpool(services.export_pdf, doc_id, owner)
     return FileResponse(
         path,
         media_type="application/pdf",
@@ -144,29 +192,32 @@ async def export_document_pdf(doc_id: str) -> FileResponse:
 
 
 @app.get("/api/pages/{page_id}")
-def get_page(page_id: str) -> dict:
-    return services.get_page(page_id)
+def get_page(page_id: str, request: Request) -> dict:
+    return services.get_page(page_id, _owner(request))
 
 
 @app.post("/api/pages/{page_id}/process")
-async def process_page(page_id: str, payload: ProcessRequest) -> dict:
-    return await run_in_threadpool(services.process_page, page_id, payload.corners, payload.filter)
+async def process_page(page_id: str, payload: ProcessRequest, request: Request) -> dict:
+    owner = _owner(request)
+    return await run_in_threadpool(services.process_page, page_id, payload.corners, payload.filter, owner)
 
 
 @app.post("/api/pages/{page_id}/rotate")
-async def rotate_page(page_id: str, payload: RotateRequest) -> dict:
-    return await run_in_threadpool(services.rotate_page, page_id, payload.direction)
+async def rotate_page(page_id: str, payload: RotateRequest, request: Request) -> dict:
+    owner = _owner(request)
+    return await run_in_threadpool(services.rotate_page, page_id, payload.direction, owner)
 
 
 @app.post("/api/pages/{page_id}/move")
-async def move_page(page_id: str, payload: MoveRequest) -> dict:
-    pages = await run_in_threadpool(services.move_page, page_id, payload.direction)
+async def move_page(page_id: str, payload: MoveRequest, request: Request) -> dict:
+    owner = _owner(request)
+    pages = await run_in_threadpool(services.move_page, page_id, payload.direction, owner)
     return {"pages": pages}
 
 
 @app.delete("/api/pages/{page_id}")
-def remove_page(page_id: str) -> dict:
-    services.delete_page(page_id)
+def remove_page(page_id: str, request: Request) -> dict:
+    services.delete_page(page_id, _owner(request))
     return {"ok": True}
 
 
@@ -174,13 +225,17 @@ def remove_page(page_id: str) -> dict:
 
 
 @app.get("/media/{kind}/{filename}")
-def get_media(kind: str, filename: str) -> FileResponse:
+def get_media(kind: str, filename: str, request: Request) -> FileResponse:
     if kind not in ("originals", "pages") or not _MEDIA_RE.match(filename) or filename.startswith("."):
         raise HTTPException(status_code=404, detail="Không tìm thấy file.")
     base = config.ORIGINALS_DIR if kind == "originals" else config.PAGES_DIR
     path = (base / filename).resolve()
     if path.parent != base.resolve() or not path.is_file():
         raise HTTPException(status_code=404, detail="Không tìm thấy file.")
+    # Chỉ chủ của trang mới được xem file (người khác nhận 404 như file không tồn tại)
+    page = repo.find_page_by_media_file(kind, filename)
+    if page is None or page["owner_id"] != _owner(request):
+        raise HTTPException(status_code=404, detail="Không tìm thấy file.")
     media_type = _MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
-    # URL luôn kèm ?v=<phiên bản> nên có thể cache lâu dài
-    return FileResponse(path, media_type=media_type, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+    # URL luôn kèm ?v=<phiên bản> nên trình duyệt của chủ có thể cache lâu dài (private: không cache dùng chung)
+    return FileResponse(path, media_type=media_type, headers={"Cache-Control": "private, max-age=31536000, immutable"})

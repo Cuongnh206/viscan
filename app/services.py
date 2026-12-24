@@ -190,63 +190,65 @@ def _clean_title(title: str | None, doc_id: str | None = None) -> str:
     return cleaned
 
 
-def default_title() -> str:
+def default_title(owner_id: str) -> str:
     base = datetime.now().strftime("Tài liệu %d/%m/%Y")
-    if repo.count_documents_with_title(base) == 0:
+    if repo.count_documents_with_title(base, owner_id) == 0:
         return base
     for i in range(2, 1000):
         candidate = f"{base} ({i})"
-        if repo.count_documents_with_title(candidate) == 0:
+        if repo.count_documents_with_title(candidate, owner_id) == 0:
             return candidate
     return f"{base} ({_new_id()[:4]})"
 
 
-def create_document(title: str | None = None) -> dict:
+def create_document(owner_id: str, title: str | None = None) -> dict:
     doc_id = _new_id()
-    final_title = _clean_title(title) if title else default_title()
+    final_title = _clean_title(title) if title else default_title(owner_id)
     now = now_iso()
-    repo.create_document(doc_id, final_title, now)
+    repo.create_document(doc_id, final_title, now, owner_id)
     return serialize_document_detail(repo.get_document(doc_id))
 
 
-def list_documents() -> list[dict]:
-    return [serialize_document_summary(row) for row in repo.list_documents()]
+def list_documents(owner_id: str) -> list[dict]:
+    return [serialize_document_summary(row) for row in repo.list_documents(owner_id)]
 
 
-def _require_document(doc_id: str) -> dict:
+def _require_document(doc_id: str, owner_id: str) -> dict:
+    """Chỉ trả về tài liệu thuộc đúng khách truy cập; tài liệu của người khác coi như không tồn tại."""
     doc = repo.get_document(doc_id)
-    if doc is None:
+    if doc is None or doc["owner_id"] != owner_id:
         raise ServiceError("Không tìm thấy tài liệu.", 404)
     return doc
 
 
-def get_document_detail(doc_id: str) -> dict:
-    return serialize_document_detail(_require_document(doc_id))
+def get_document_detail(doc_id: str, owner_id: str) -> dict:
+    return serialize_document_detail(_require_document(doc_id, owner_id))
 
 
-def rename_document(doc_id: str, title: str) -> dict:
-    _require_document(doc_id)
+def rename_document(doc_id: str, title: str, owner_id: str) -> dict:
+    _require_document(doc_id, owner_id)
     cleaned = _clean_title(title)
-    repo.update_document_title(doc_id, cleaned, now_iso())
-    return get_document_detail(doc_id)
+    repo.update_document_title(doc_id, cleaned, now_iso(), owner_id)
+    return get_document_detail(doc_id, owner_id)
 
 
-def delete_document(doc_id: str) -> None:
-    _require_document(doc_id)
+def delete_document(doc_id: str, owner_id: str) -> None:
+    _require_document(doc_id, owner_id)
     for page in repo.list_pages(doc_id):
         _safe_unlink(config.ORIGINALS_DIR / page["original_file"])
         _safe_unlink(config.PAGES_DIR / page["processed_file"])
     _safe_unlink(config.EXPORTS_DIR / f"{doc_id}.pdf")
-    repo.delete_document(doc_id)
+    repo.delete_document(doc_id, owner_id)
 
 
 # ------------------------------- trang -------------------------------
 
 
-def _require_page(page_id: str) -> dict:
+def _require_page(page_id: str, owner_id: str) -> dict:
     page = repo.get_page(page_id)
     if page is None:
         raise ServiceError("Không tìm thấy trang.", 404)
+    _require_document(page["document_id"], owner_id)  # ném 404 nếu trang thuộc tài liệu của người khác
     return page
 
 
@@ -277,9 +279,9 @@ def _validate_corners(corners: Any, width: int, height: int) -> np.ndarray:
     return pts
 
 
-def _render_page(page_id: str, corners: np.ndarray, filter_name: str) -> dict:
+def _render_page(page_id: str, corners: np.ndarray, filter_name: str, owner_id: str) -> dict:
     """Warp ảnh gốc theo góc rồi áp bộ lọc, lưu file đã xử lý và cập nhật DB."""
-    row = _require_page(page_id)
+    row = _require_page(page_id, owner_id)
     original = _read_image_file(config.ORIGINALS_DIR / row["original_file"])
     try:
         warped = warp_document(original, corners)
@@ -301,12 +303,12 @@ def _render_page(page_id: str, corners: np.ndarray, filter_name: str) -> dict:
         {"corners": corners_json, "filter": filter_name, "processed_file": processed_file, "updated_at": now},
     )
     repo.touch_document(row["document_id"], now)
-    return serialize_page(_require_page(page_id))
+    return serialize_page(_require_page(page_id, owner_id))
 
 
-def create_page(doc_id: str, data: bytes, filter_name: str | None = None) -> dict:
+def create_page(doc_id: str, data: bytes, owner_id: str, filter_name: str | None = None) -> dict:
     """Tạo trang mới từ bytes ảnh: tự phát hiện 4 góc, làm phẳng và áp bộ lọc mặc định."""
-    _require_document(doc_id)
+    _require_document(doc_id, owner_id)
     chosen_filter = _validate_filter(filter_name, DEFAULT_FILTER)
     original = _decode_image(data)
     height, width = original.shape[:2]
@@ -351,24 +353,24 @@ def create_page(doc_id: str, data: bytes, filter_name: str | None = None) -> dic
     return serialize_page(record)
 
 
-def get_page(page_id: str) -> dict:
-    return serialize_page(_require_page(page_id))
+def get_page(page_id: str, owner_id: str) -> dict:
+    return serialize_page(_require_page(page_id, owner_id))
 
 
-def process_page(page_id: str, corners: Any = None, filter_name: str | None = None) -> dict:
-    row = _require_page(page_id)
+def process_page(page_id: str, corners: Any, filter_name: str | None, owner_id: str) -> dict:
+    row = _require_page(page_id, owner_id)
     chosen_filter = _validate_filter(filter_name, row["filter"])
     if corners is None:
         pts = order_points(np.asarray(json.loads(row["corners"]), dtype=np.float32))
     else:
         pts = _validate_corners(corners, row["width"], row["height"])
-    return _render_page(page_id, pts, chosen_filter)
+    return _render_page(page_id, pts, chosen_filter, owner_id)
 
 
-def rotate_page(page_id: str, direction: str) -> dict:
+def rotate_page(page_id: str, direction: str, owner_id: str) -> dict:
     if direction not in ("cw", "ccw"):
         raise ServiceError("Hướng xoay không hợp lệ.", 422)
-    row = _require_page(page_id)
+    row = _require_page(page_id, owner_id)
     original = _read_image_file(config.ORIGINALS_DIR / row["original_file"])
     height, width = original.shape[:2]
     corners = np.asarray(json.loads(row["corners"]), dtype=np.float32)
@@ -388,13 +390,13 @@ def rotate_page(page_id: str, direction: str) -> dict:
             "updated_at": now,
         },
     )
-    return _render_page(page_id, new_corners, row["filter"])
+    return _render_page(page_id, new_corners, row["filter"], owner_id)
 
 
-def move_page(page_id: str, direction: str) -> list[dict]:
+def move_page(page_id: str, direction: str, owner_id: str) -> list[dict]:
     if direction not in ("left", "right"):
         raise ServiceError("Hướng di chuyển không hợp lệ.", 422)
-    row = _require_page(page_id)
+    row = _require_page(page_id, owner_id)
     pages = repo.list_pages(row["document_id"])
     ids = [p["id"] for p in pages]
     idx = ids.index(page_id)
@@ -407,8 +409,8 @@ def move_page(page_id: str, direction: str) -> list[dict]:
     return [serialize_page(p) for p in repo.list_pages(row["document_id"])]
 
 
-def delete_page(page_id: str) -> None:
-    _require_page(page_id)
+def delete_page(page_id: str, owner_id: str) -> None:
+    _require_page(page_id, owner_id)
     removed = repo.delete_page(page_id)
     if removed is None:
         raise ServiceError("Không tìm thấy trang.", 404)
@@ -427,9 +429,9 @@ def _safe_filename(title: str, doc_id: str) -> str:
     return name or f"tai-lieu-{doc_id[:6]}"
 
 
-def export_pdf(doc_id: str) -> tuple[Path, str]:
+def export_pdf(doc_id: str, owner_id: str) -> tuple[Path, str]:
     """Ghép các trang đã xử lý thành PDF khổ A4. Trả về (đường dẫn file, tên file tải xuống)."""
-    doc_row = _require_document(doc_id)
+    doc_row = _require_document(doc_id, owner_id)
     pages = repo.list_pages(doc_id)
     if not pages:
         raise ServiceError("Tài liệu chưa có trang nào để xuất PDF.", 409)
@@ -441,8 +443,8 @@ def export_pdf(doc_id: str) -> tuple[Path, str]:
             path = config.PAGES_DIR / page_row["processed_file"]
             if not path.is_file():
                 # dữ liệu ảnh bị thiếu → dựng lại từ ảnh gốc
-                rewritten = process_page(page_row["id"])
-                path = config.PAGES_DIR / _require_page(rewritten["id"])["processed_file"]
+                rewritten = process_page(page_row["id"], None, None, owner_id)
+                path = config.PAGES_DIR / _require_page(rewritten["id"], owner_id)["processed_file"]
             img = _read_image_file(path)
             height, width = img.shape[:2]
             ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, PDF_JPEG_QUALITY])

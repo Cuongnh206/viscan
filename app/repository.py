@@ -11,6 +11,7 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (
     id          TEXT PRIMARY KEY,
     title       TEXT NOT NULL,
+    owner_id    TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
@@ -51,6 +52,11 @@ def connection() -> Iterator[sqlite3.Connection]:
 def init_db() -> None:
     with connection() as conn:
         conn.executescript(_SCHEMA)
+        # Nâng cấp DB cũ (tạo trước khi có tính năng tách dữ liệu theo khách): thêm cột owner_id
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(documents)").fetchall()}
+        if "owner_id" not in columns:
+            conn.execute("ALTER TABLE documents ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_owner ON documents(owner_id, updated_at)")
 
 
 def _row(row: sqlite3.Row | None) -> dict | None:
@@ -60,13 +66,13 @@ def _row(row: sqlite3.Row | None) -> dict | None:
 # ----------------------------- documents -----------------------------
 
 
-def create_document(doc_id: str, title: str, now: str) -> dict:
+def create_document(doc_id: str, title: str, now: str, owner_id: str) -> dict:
     with connection() as conn:
         conn.execute(
-            "INSERT INTO documents (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            (doc_id, title, now, now),
+            "INSERT INTO documents (id, title, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (doc_id, title, owner_id, now, now),
         )
-    return {"id": doc_id, "title": title, "created_at": now, "updated_at": now}
+    return {"id": doc_id, "title": title, "owner_id": owner_id, "created_at": now, "updated_at": now}
 
 
 def get_document(doc_id: str) -> dict | None:
@@ -74,27 +80,41 @@ def get_document(doc_id: str) -> dict | None:
         return _row(conn.execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone())
 
 
-def list_documents() -> list[dict]:
+def list_documents(owner_id: str) -> list[dict]:
     with connection() as conn:
         rows = conn.execute(
             """
             SELECT d.*, (SELECT COUNT(*) FROM pages p WHERE p.document_id = d.id) AS page_count
             FROM documents d
+            WHERE d.owner_id = ?
             ORDER BY d.updated_at DESC, d.created_at DESC
-            """
+            """,
+            (owner_id,),
         ).fetchall()
     return [dict(r) for r in rows]
 
 
-def count_documents_with_title(title: str) -> int:
+def count_documents_with_title(title: str, owner_id: str) -> int:
     with connection() as conn:
-        row = conn.execute("SELECT COUNT(*) AS c FROM documents WHERE title = ?", (title,)).fetchone()
+        row = conn.execute(
+            "SELECT COUNT(*) AS c FROM documents WHERE title = ? AND owner_id = ?", (title, owner_id)
+        ).fetchone()
     return int(row["c"])
 
 
-def update_document_title(doc_id: str, title: str, now: str) -> bool:
+def claim_legacy_documents(owner_id: str) -> int:
+    """Tài liệu tạo từ bản cũ (owner_id rỗng) được giao cho khách truy cập đầu tiên."""
     with connection() as conn:
-        cur = conn.execute("UPDATE documents SET title = ?, updated_at = ? WHERE id = ?", (title, now, doc_id))
+        cur = conn.execute("UPDATE documents SET owner_id = ? WHERE owner_id = ''", (owner_id,))
+    return cur.rowcount
+
+
+def update_document_title(doc_id: str, title: str, now: str, owner_id: str) -> bool:
+    with connection() as conn:
+        cur = conn.execute(
+            "UPDATE documents SET title = ?, updated_at = ? WHERE id = ? AND owner_id = ?",
+            (title, now, doc_id, owner_id),
+        )
     return cur.rowcount > 0
 
 
@@ -103,9 +123,14 @@ def touch_document(doc_id: str, now: str) -> None:
         conn.execute("UPDATE documents SET updated_at = ? WHERE id = ?", (now, doc_id))
 
 
-def delete_document(doc_id: str) -> bool:
+def delete_document(doc_id: str, owner_id: str) -> bool:
     with connection() as conn:
-        cur = conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+        # Xoá trang tường minh (DB cũ có thể không có FK ON DELETE CASCADE) rồi mới xoá tài liệu.
+        conn.execute(
+            "DELETE FROM pages WHERE document_id IN (SELECT id FROM documents WHERE id = ? AND owner_id = ?)",
+            (doc_id, owner_id),
+        )
+        cur = conn.execute("DELETE FROM documents WHERE id = ? AND owner_id = ?", (doc_id, owner_id))
     return cur.rowcount > 0
 
 
@@ -144,6 +169,22 @@ def first_page(doc_id: str) -> dict | None:
         row = conn.execute(
             "SELECT * FROM pages WHERE document_id = ? ORDER BY position ASC, created_at ASC LIMIT 1",
             (doc_id,),
+        ).fetchone()
+    return _row(row)
+
+
+def find_page_by_media_file(kind: str, filename: str) -> dict | None:
+    """Tìm trang sở hữu file media (kèm owner_id của tài liệu) để kiểm tra quyền truy cập."""
+    column = "original_file" if kind == "originals" else "processed_file"
+    with connection() as conn:
+        row = conn.execute(
+            f"""
+            SELECT p.id, d.owner_id AS owner_id
+            FROM pages p JOIN documents d ON d.id = p.document_id
+            WHERE p.{column} = ?
+            LIMIT 1
+            """,
+            (filename,),
         ).fetchone()
     return _row(row)
 

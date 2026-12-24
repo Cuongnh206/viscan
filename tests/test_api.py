@@ -224,3 +224,99 @@ def test_large_upload_is_downscaled(monkeypatch):
 
     monkeypatch.setattr(config, 'MAX_STORED_SIDE', 0)  # 0 = giữ nguyên kích thước gốc
     assert services._decode_image(data).shape == (900, 1200, 3)
+
+
+def test_each_visitor_has_own_library(client):
+    """Mỗi khách (cookie riêng) chỉ thấy và thao tác được tài liệu của mình."""
+    mine = client.post("/api/documents", json={"title": "Của khách A"}).json()
+    r = client.post(f"/api/documents/{mine['id']}/pages", files={"file": ("a.jpg", make_scene_jpeg(), "image/jpeg")})
+    assert r.status_code == 201, r.text
+    page = r.json()
+
+    other = TestClient(app)
+    try:
+        assert all(d["id"] != mine["id"] for d in other.get("/api/documents").json()["documents"])
+        # thao tác trên tài liệu / trang / file của A đều bị coi như không tồn tại
+        assert other.get(f"/api/documents/{mine['id']}").status_code == 404
+        assert other.patch(f"/api/documents/{mine['id']}", json={"title": "chiếm đoạt"}).status_code == 404
+        assert other.delete(f"/api/documents/{mine['id']}").status_code == 404
+        assert other.get(f"/api/documents/{mine['id']}/export.pdf").status_code == 404
+        r = other.post(
+            f"/api/documents/{mine['id']}/pages",
+            files={"file": ("b.jpg", make_scene_jpeg(), "image/jpeg")},
+        )
+        assert r.status_code == 404
+        assert other.get(f"/api/pages/{page['id']}").status_code == 404
+        assert other.post(f"/api/pages/{page['id']}/process", json={}).status_code == 404
+        assert other.post(f"/api/pages/{page['id']}/rotate", json={"direction": "cw"}).status_code == 404
+        assert other.post(f"/api/pages/{page['id']}/move", json={"direction": "left"}).status_code == 404
+        assert other.delete(f"/api/pages/{page['id']}").status_code == 404
+        assert other.get(page["original_url"]).status_code == 404
+        assert other.get(page["processed_url"]).status_code == 404
+
+        # B vẫn tạo và dùng thư viện riêng bình thường; A không thấy tài liệu của B
+        theirs = other.post("/api/documents", json={"title": "Của khách B"}).json()
+        assert theirs["id"] != mine["id"]
+        assert [d["id"] for d in other.get("/api/documents").json()["documents"]] == [theirs["id"]]
+        a_docs = [d["id"] for d in client.get("/api/documents").json()["documents"]]
+        assert mine["id"] in a_docs and theirs["id"] not in a_docs
+    finally:
+        other.close()
+
+    # A vẫn xem / xoá được tài liệu của mình
+    assert client.get(f"/api/documents/{mine['id']}").status_code == 200
+    assert client.get(page["processed_url"]).status_code == 200
+    assert client.delete(f"/api/documents/{mine['id']}").status_code == 200
+
+
+def test_legacy_documents_claimed_by_first_visitor(client):
+    """Tài liệu từ bản cũ (chưa có chủ) được giao cho khách đầu tiên mở app."""
+    from app import repository as repo
+    from app.services import now_iso
+
+    repo.create_document("legacy000001", "Tài liệu bản cũ", now_iso(), "")
+    assert client.get("/api/documents/legacy000001").status_code == 404  # khách cũ không tự thấy
+    newcomer = TestClient(app)
+    try:
+        docs = newcomer.get("/api/documents").json()["documents"]
+        assert any(d["id"] == "legacy000001" for d in docs)
+        assert newcomer.get("/api/documents/legacy000001").status_code == 200
+        assert newcomer.delete("/api/documents/legacy000001").status_code == 200
+    finally:
+        newcomer.close()
+
+
+def test_init_db_migrates_old_schema(tmp_path, monkeypatch):
+    """DB tạo từ bản cũ (chưa có cột owner_id) được tự nâng cấp, dữ liệu cũ giữ nguyên."""
+    import sqlite3
+
+    from app import config, repository as repo
+
+    db = tmp_path / "old.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        """
+        CREATE TABLE documents (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        CREATE TABLE pages (id TEXT PRIMARY KEY, document_id TEXT NOT NULL, position INTEGER NOT NULL,
+            original_file TEXT NOT NULL, processed_file TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL,
+            corners TEXT NOT NULL, filter TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        INSERT INTO documents VALUES ('olddoc000001', 'Tài liệu cũ', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00');
+        INSERT INTO pages VALUES ('oldpage00001', 'olddoc000001', 0, 'a.jpg', 'b.jpg', 10, 10, '[]', 'magic_color', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr(config, "DB_PATH", db)
+    repo.init_db()
+    repo.init_db()  # gọi lại lần nữa vẫn an toàn
+    assert repo.get_document("olddoc000001")["owner_id"] == ""
+    assert repo.claim_legacy_documents("a" * 32) == 1
+    assert repo.get_document("olddoc000001")["owner_id"] == "a" * 32
+    assert repo.list_documents("a" * 32)[0]["id"] == "olddoc000001"
+    assert repo.list_documents("b" * 32) == []
+    assert repo.list_documents("a" * 32)[0]["page_count"] == 1
+    # xoá tài liệu trên DB cũ cũng dọn luôn trang (không phụ thuộc FK cascade)
+    assert repo.delete_document("olddoc000001", "b" * 32) is False
+    assert repo.delete_document("olddoc000001", "a" * 32) is True
+    assert repo.get_page("oldpage00001") is None
